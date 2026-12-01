@@ -1,16 +1,13 @@
-const jwt = require("jsonwebtoken");
-
 const sendToken = (user, statusCode, res) => {
-
   const token = user.getJWTToken();
+  const isProd = (process.env.NODE_ENV || "").toUpperCase() === "PRODUCTION";
+  const expiresDays = Number(process.env.JWT_EXPIRES_TIME) || 7;
 
   const cookieOptions = {
-    expires: new Date(
-      Date.now() + process.env.JWT_EXPIRES_TIME * 24 * 60 * 60 * 1000
-    ),
+    expires: new Date(Date.now() + expiresDays * 24 * 60 * 60 * 1000),
     httpOnly: true,
-    secure: true,
-    sameSite: "none",
+    secure: isProd,
+    sameSite: isProd ? "none" : "lax",
   };
 
   res.cookie("jwt", token, cookieOptions);

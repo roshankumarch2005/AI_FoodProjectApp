@@ -1,5 +1,4 @@
 import React, { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   fetchCartItems,
@@ -9,11 +8,10 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faIndianRupee } from "@fortawesome/free-solid-svg-icons";
 import { payment } from "../../redux/actions/orderActions";
-import { toast } from "react-toastify"; 
+import { toast } from "react-toastify";
 
 const Cart = () => {
   const dispatch = useDispatch();
-  const navigate = useNavigate();
 
   const { cartItems, restaurant } = useSelector((state) => state.cart);
 
@@ -59,7 +57,7 @@ const Cart = () => {
             Your Cart: <b>{cartItems.length} items</b>
           </h2>
           <h3 className="mt-5">
-            Restaurant: <b>{restaurant.name}</b>
+            Restaurant: <b>{restaurant?.name || "Unknown"}</b>
           </h3>
 
           <div className="row d-flex justify-content-between cartt">
@@ -69,8 +67,8 @@ const Cart = () => {
                   <div className="row">
                     <div className="col-4 col-lg-3">
                       <img
-                        src={item.foodItem.images[0].url}
-                        alt="items"
+                        src={item.foodItem?.images?.[0]?.url || "/images/placeholder.png"}
+                        alt={item.foodItem?.name || "Food item"}
                         height="90"
                         width="115"
                       />

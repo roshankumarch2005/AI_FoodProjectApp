@@ -179,13 +179,13 @@ exports.updateProfile = catchAsyncErrors(async (req, res, next) => {
     email: req.body.email,
   };
 
-  if (req.body.avatar !== "") {
-
+  if (req.body.avatar && req.body.avatar !== "") {
     const user = await User.findById(req.user.id);
 
-    const image_id = user.avatar.public_id;
-
-    await cloudinary.uploader.destroy(image_id);
+    const image_id = user?.avatar?.public_id;
+    if (image_id && image_id !== "default") {
+      await cloudinary.uploader.destroy(image_id);
+    }
 
     const result = await cloudinary.uploader.upload(req.body.avatar, {
       folder: "avatars",

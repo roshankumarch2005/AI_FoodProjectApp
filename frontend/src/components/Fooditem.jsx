@@ -1,79 +1,52 @@
-import React, { useState, useEffect } from "react";
+import React from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faIndianRupeeSign } from "@fortawesome/free-solid-svg-icons";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
 import {
   addItemToCart,
   updateCartQuantity,
   removeItemFromCart,
 } from "../redux/actions/cartActions";
-import axios from "axios";
+import api from "../utils/api";
 import { getMenus } from "../redux/actions/menuActions";
 
 const Fooditem = ({ fooditem, restaurant }) => {
-  const [quantity, setQuantity] = useState(1);
-  const [showButtons, setShowButtons] = useState(false);
-
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
-  //state (Redux Toolkit user slice)
   const { user } = useSelector((state) => state.user);
   const isAuthenticated = !!user;
-
-  //cart from slice
   const { cartItems } = useSelector((state) => state.cart);
 
-  useEffect(() => {
-    const cartItem = cartItems.find(
-      (item) => item.foodItem._id === fooditem._id
-    );
+  const cartItem = cartItems.find(
+    (item) => item.foodItem?._id === fooditem._id
+  );
+  const showButtons = Boolean(cartItem);
+  const quantity = cartItem ? cartItem.quantity : 1;
 
-    if (cartItem) {
-      setQuantity(cartItem.quantity);
-      setShowButtons(true);
-    } else {
-      setQuantity(1);
-      setShowButtons(false);
-    }
-  }, [cartItems, fooditem]);
-
-  // ➖ decrease
   const decreaseQty = () => {
     if (quantity > 1) {
-      const newQuantity = quantity - 1;
-      setQuantity(newQuantity);
-
-      //params
-      dispatch(updateCartQuantity(fooditem._id, newQuantity));
+      dispatch(updateCartQuantity(fooditem._id, quantity - 1));
     } else {
-      setQuantity(0);
-      setShowButtons(false);
       dispatch(removeItemFromCart(fooditem._id));
     }
   };
 
-  // ➕ increase
   const increaseQty = () => {
     if (quantity < fooditem.stock) {
-      const newQuantity = quantity + 1;
-      setQuantity(newQuantity);
-
-      dispatch(updateCartQuantity(fooditem._id, newQuantity));
+      dispatch(updateCartQuantity(fooditem._id, quantity + 1));
     } else {
-      alert("Exceeded stock limit");
+      toast.error("Exceeded stock limit");
     }
   };
 
-  //add to cart
   const addToCartHandler = () => {
     if (!isAuthenticated) {
       return navigate("/users/login");
     }
-
-    dispatch(addItemToCart(fooditem._id, restaurant, quantity));
-    setShowButtons(true);
+    dispatch(addItemToCart(fooditem._id, restaurant, 1));
   };
 
   return (
@@ -96,16 +69,15 @@ const Fooditem = ({ fooditem, restaurant }) => {
           </p>
 
           {!showButtons ? (
-          
             (!isAuthenticated || user?.role !== "admin") && (
               <button
-              id="cart_btn"
-              className="btn btn-primary ml-4"
-              disabled={fooditem.stock === 0}
-              onClick={addToCartHandler}
-            >
-              Add to Cart
-            </button>
+                id="cart_btn"
+                className="btn btn-primary ml-4"
+                disabled={fooditem.stock === 0}
+                onClick={addToCartHandler}
+              >
+                Add to Cart
+              </button>
             )
           ) : (
             <div className="stockCounter d-inline">
@@ -130,16 +102,11 @@ const Fooditem = ({ fooditem, restaurant }) => {
 
           <p>
             Status:
-            <span
-              className={
-                fooditem.stock > 0 ? "greenColor" : "redColor"
-              }
-            >
+            <span className={fooditem.stock > 0 ? "greenColor" : "redColor"}>
               {fooditem.stock > 0 ? "In Stock" : "Out of Stock"}
             </span>
           </p>
 
-          {/* ADMIN DELETE */}
           {isAuthenticated && user?.role === "admin" && (
             <button
               className="btn btn-danger btn-sm mt-2"
@@ -147,16 +114,14 @@ const Fooditem = ({ fooditem, restaurant }) => {
                 if (!window.confirm("Delete this food item?")) return;
 
                 try {
-                  await axios.delete(`/api/v1/eats/item/${fooditem._id}`, {
-                    withCredentials: true,
-                  });
+                  await api.delete(`/v1/eats/item/${fooditem._id}`);
 
                   if (restaurant) {
                     dispatch(getMenus(restaurant));
                   }
                 } catch (err) {
                   console.error(err);
-                  alert(
+                  toast.error(
                     err.response?.data?.message || "Unable to delete item"
                   );
                 }
@@ -164,7 +129,7 @@ const Fooditem = ({ fooditem, restaurant }) => {
             >
               Delete
             </button>
-          )} 
+          )}
         </div>
       </div>
     </div>

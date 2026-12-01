@@ -53,6 +53,7 @@ class APIFeatures {
     this.query = this.query.find(JSON.parse(queryStr));
 
     // Check if sortBy is specified in the query parameters
+    let sortQuery = {};
     if (this.queryStr.sortBy) {
       const sortBy = this.queryStr.sortBy.toLowerCase();
 

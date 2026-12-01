@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
 import {
   sortByRatings,
   sortByReviews,
@@ -30,14 +31,14 @@ const Home = () => {
   } = useSelector((state) => state.restaurants);
 
   const {
-    loading: authLoading,
     isAuthenticated,
     user,
   } = useSelector((state) => state.user);
 
   useEffect(() => {
     if (restaurantsError) {
-      return alert.error(restaurantsError);
+      toast.error(restaurantsError);
+      return;
     }
     dispatch(getRestaurants(keyword));
   }, [dispatch, restaurantsError, keyword]);

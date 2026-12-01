@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { useParams } from "react-router-dom";
-import { getMenus, addItemToMenu, createMenu } from "../redux/actions/menuActions"; // ✅ FIXED IMPORT
+import { toast } from "react-toastify";
+import { getMenus, addItemToMenu, createMenu } from "../redux/actions/menuActions";
 import { getRestaurants } from "../redux/actions/restaurantAction";
 import Fooditem from "./Fooditem";
-import axios from "axios";
+import api from "../utils/api";
 
 const Menu = () => {
   const { id } = useParams();
   const dispatch = useDispatch();
 
-  const { menus, menuId, loading, error, addingItem, addError } = useSelector(
+  const { menus, menuId, loading, error, addError } = useSelector(
     (state) => state.menus
   );
 
@@ -20,8 +21,6 @@ const Menu = () => {
   const [newMenuCategory, setNewMenuCategory] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [itemToAdd, setItemToAdd] = useState({ category: "", foodItemId: "" });
-  const [availableItems, setAvailableItems] = useState([]);
-  const [creatingFood, setCreatingFood] = useState(false);
 
   const [newFood, setNewFood] = useState({
     name: "",
@@ -36,17 +35,6 @@ const Menu = () => {
     dispatch(getRestaurants());
   }, [dispatch, id]);
 
-  // fetch food items
-  const fetchItems = async () => {
-    try {
-      const { data } = await axios.get(`/api/v1/eats/items/${id}`);
-      setAvailableItems(data.data);
-    } catch (err) {
-      console.error("failed to load items", err);
-    }
-  };
-
-  // FIXED createMenu
   const submitMenuCreation = async (e) => {
     e.preventDefault();
     if (!newMenuCategory) return;
@@ -56,7 +44,7 @@ const Menu = () => {
     );
 
     if (createMenu.fulfilled.match(result)) {
-      dispatch(getMenus(id)); // optional refresh
+      dispatch(getMenus(id));
       setShowMenuCreate(false);
       setNewMenuCategory("");
     }
@@ -68,21 +56,16 @@ const Menu = () => {
       const payload = {
         ...newFood,
         price: parseFloat(newFood.price) || 0,
-        stock: parseInt(newFood.stock) || 0,
+        stock: parseInt(newFood.stock, 10) || 0,
         restaurant: id,
       };
 
-      const { data } = await axios.post("/api/v1/eats/item", payload, {
+      const { data } = await api.post("/v1/eats/item", payload, {
         headers: { "Content-Type": "application/json" },
-        withCredentials: true,
       });
 
       const created = data.data;
-
-      setAvailableItems((prev) => [...prev, created]);
       setItemToAdd({ ...itemToAdd, foodItemId: created._id });
-
-      setCreatingFood(false);
       setNewFood({
         name: "",
         price: "",
@@ -94,7 +77,7 @@ const Menu = () => {
       return created;
     } catch (err) {
       console.error("unable to create food item", err);
-      alert(err.response?.data?.message || err.message);
+      toast.error(err.response?.data?.message || err.message);
       return null;
     }
   };
@@ -110,16 +93,11 @@ const Menu = () => {
           const deleteMenu = async () => {
             if (!window.confirm("Delete this menu category?")) return;
             try {
-              await axios.delete(
-                `/api/v1/eats/stores/${id}/menus/${menu._id}`,
-                {
-                  withCredentials: true,
-                }
-              );
+              await api.delete(`/v1/eats/stores/${id}/menus/${menu._id}`);
               dispatch(getMenus(id));
             } catch (err) {
               console.error(err);
-              alert(err.response?.data?.message || "Unable to delete menu");
+              toast.error(err.response?.data?.message || "Unable to delete menu");
             }
           };
 
@@ -137,7 +115,6 @@ const Menu = () => {
                           category: menu.category,
                           foodItemId: "",
                         });
-                        fetchItems();
                         setShowAddModal(true);
                       }}
                     >
@@ -316,19 +293,15 @@ const Menu = () => {
                   type="button"
                   className="btn btn-sm btn-info ml-2"
                   onClick={async () => {
-                    if (!newFood.name) return alert("Enter name first");
+                    if (!newFood.name) return toast.warning("Enter name first");
 
                     try {
-                      const { data } = await axios.post(
-                        "/api/v1/ai/generate-food-ai",
-                        {
-                          name: newFood.name,
-                          category: itemToAdd.category || "",
-                          spiceLevel: "Medium",
-                          price: newFood.price || 0,
-                        },
-                        { withCredentials: true }
-                      );
+                      const { data } = await api.post("/v1/ai/generate-food-ai", {
+                        name: newFood.name,
+                        category: itemToAdd.category || "Veg",
+                        spiceLevel: "Medium",
+                        price: newFood.price || 0,
+                      });
 
                       setNewFood({
                         ...newFood,
@@ -336,6 +309,7 @@ const Menu = () => {
                       });
                     } catch (err) {
                       console.error(err);
+                      toast.error(err.response?.data?.message || "Failed to generate description");
                     }
                   }}
                 >

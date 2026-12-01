@@ -1,4 +1,4 @@
-import React, { useState,useEffect } from "react";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { deleteRestaurant } from "../redux/actions/restaurantAction";
@@ -77,11 +77,15 @@ const Restaurant = ({ restaurant }) => {
       <div className="ai-insights-box">
 
       <div className="ai-status">
-      Review Summary : 
-          😊 <strong>
+      Review Summary :{" "}
+          {restaurant.reviewSentiment === "positive"
+            ? "😊"
+            : restaurant.reviewSentiment === "negative"
+            ? "😞"
+            : "😐"}{" "}
+          <strong>
             {restaurant.reviewSentiment}
           </strong>
-       
         </div>
 
         <ul>
