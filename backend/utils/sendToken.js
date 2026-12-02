@@ -1,14 +1,22 @@
-const sendToken = (user, statusCode, res) => {
-  const token = user.getJWTToken();
-  const isProd = (process.env.NODE_ENV || "").toUpperCase() === "PRODUCTION";
-  const expiresDays = Number(process.env.JWT_EXPIRES_TIME) || 7;
+const buildCookieOptions = (expiresAt) => {
+  const isProd =
+    (process.env.NODE_ENV || "").toUpperCase() === "PRODUCTION" ||
+    process.env.RENDER === "true";
 
-  const cookieOptions = {
-    expires: new Date(Date.now() + expiresDays * 24 * 60 * 60 * 1000),
+  return {
+    expires: expiresAt,
     httpOnly: true,
     secure: isProd,
     sameSite: isProd ? "none" : "lax",
   };
+};
+
+const sendToken = (user, statusCode, res) => {
+  const token = user.getJWTToken();
+  const expiresDays = Number(process.env.JWT_EXPIRES_TIME) || 7;
+  const cookieOptions = buildCookieOptions(
+    new Date(Date.now() + expiresDays * 24 * 60 * 60 * 1000)
+  );
 
   res.cookie("jwt", token, cookieOptions);
 
@@ -21,4 +29,5 @@ const sendToken = (user, statusCode, res) => {
   });
 };
 
+sendToken.buildCookieOptions = buildCookieOptions;
 module.exports = sendToken;

@@ -287,11 +287,7 @@ exports.resetPassword = catchAsyncErrors(async (req, res, next) => {
 
 // Logout
 exports.logout = catchAsyncErrors(async (req, res, next) => {
-
-  res.cookie("jwt", null, {
-    expires: new Date(Date.now()),
-    httpOnly: true,
-  });
+  res.cookie("jwt", null, sendToken.buildCookieOptions(new Date(Date.now())));
 
   res.status(200).json({
     success: true,

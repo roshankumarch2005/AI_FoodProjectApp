@@ -9,10 +9,12 @@ import api from "../../utils/api";
 
 //get all restaurants
 export const getRestaurants = createAsyncThunk(
-    "restaurants/getRestaurants",async(keyword =" ",{rejectWithValue}) =>{
+    "restaurants/getRestaurants",async(keyword ="",{rejectWithValue}) =>{
        try{
         //API call
-        const {data} = await api.get(`/v1/eats/stores?keyword=${keyword}`);
+        const trimmed = (keyword || "").trim();
+        const query = trimmed ? `?keyword=${encodeURIComponent(trimmed)}` : "";
+        const {data} = await api.get(`/v1/eats/stores${query}`);
         console.log("Fetched restaurants",data);
         return {
             restaurants : data.restaurants,

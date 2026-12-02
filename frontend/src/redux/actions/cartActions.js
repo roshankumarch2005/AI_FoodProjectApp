@@ -33,14 +33,14 @@ export const addItemToCart =(foodItemId, restaurantId, quantity) =>async(dispatc
     try{
          dispatch(cartRequest());
 
-         const{user} = getState().user;
+         const { user } = getState().user;
 
-         const{data} = await api.post("/v1/eats/cart/add-to-cart" ,{
-            userId:user._id,
+         const { data } = await api.post("/v1/eats/cart/add-to-cart", {
+            userId: user?._id,
             foodItemId,
             restaurantId,
-            quantity
-         })
+            quantity,
+         });
 
          dispatch(cartSuccess(data.cart))
     }catch(error){
@@ -52,12 +52,12 @@ export const addItemToCart =(foodItemId, restaurantId, quantity) =>async(dispatc
 
 export const updateCartQuantity = (foodItemId,quantity) => async(dispatch,getState) =>{
     try{
-       const {user} = getState().user;
-       const {data} = await api.post("/v1/eats/cart/update-cart-item", {
-        userId: user._id,
+       const { user } = getState().user;
+       const { data } = await api.post("/v1/eats/cart/update-cart-item", {
+        userId: user?._id,
         foodItemId,
-        quantity
-       })
+        quantity,
+       });
 
        dispatch(updateCartSuccess(data.cart))
     }catch(error){
@@ -68,11 +68,11 @@ export const updateCartQuantity = (foodItemId,quantity) => async(dispatch,getSta
 //remove item from cart
 export const removeItemFromCart = (foodItemId) => async(dispatch,getState) =>{
     try{
-        const {user} = getState().user;
+        const { user } = getState().user;
 
-        const {data} = await api.delete("/v1/eats/cart/delete-cart-item", {
-            data:{userId:user._id, foodItemId}
-        })
+        const { data } = await api.delete("/v1/eats/cart/delete-cart-item", {
+            data: { userId: user?._id, foodItemId },
+        });
 
         dispatch(removeCartSuccess(data))
 
