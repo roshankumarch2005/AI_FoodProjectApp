@@ -4,33 +4,33 @@
 //remove items
 //handle loading and  errors
 
-import api from "../../utils/api"
+import { toast } from "react-toastify";
+import api from "../../utils/api";
 import {
-     cartRequest,
+    cartRequest,
     cartSuccess,
     cartFail,
     updateCartSuccess,
     removeCartSuccess,
-} from "../slices/cartSlice"
+} from "../slices/cartSlice";
 
 //fetch cart items
 
-export const fetchCartItems =() =>async(dispatch) =>{
-    try{
+export const fetchCartItems = () => async (dispatch) => {
+    try {
        dispatch(cartRequest());
 
-       const {data} = await api.get("/v1/eats/cart/get-cart");
+       const { data } = await api.get("/v1/eats/cart/get-cart");
 
-       dispatch(cartSuccess(data.data))
-       console.log("CART API", data.data)
-    }catch(error){
-            dispatch(cartFail(error.response?.data?.message))
+       dispatch(cartSuccess(data.data));
+    } catch (error) {
+       dispatch(cartFail(error.response?.data?.message));
     }
-}
+};
 
 //add cart items
-export const addItemToCart =(foodItemId, restaurantId, quantity) =>async(dispatch,getState) =>{
-    try{
+export const addItemToCart = (foodItemId, restaurantId, quantity) => async (dispatch, getState) => {
+    try {
          dispatch(cartRequest());
 
          const { user } = getState().user;
@@ -42,16 +42,19 @@ export const addItemToCart =(foodItemId, restaurantId, quantity) =>async(dispatc
             quantity,
          });
 
-         dispatch(cartSuccess(data.cart))
-    }catch(error){
-        dispatch(cartFail(error.response?.data?.message))
+         dispatch(cartSuccess(data.cart));
+         toast.success("Item added to cart");
+    } catch (error) {
+        const msg = error.response?.data?.message || "Unable to add item to cart";
+        dispatch(cartFail(msg));
+        toast.error(msg);
     }
-}
+};
 
 //update cart quantity
 
-export const updateCartQuantity = (foodItemId,quantity) => async(dispatch,getState) =>{
-    try{
+export const updateCartQuantity = (foodItemId, quantity) => async (dispatch, getState) => {
+    try {
        const { user } = getState().user;
        const { data } = await api.post("/v1/eats/cart/update-cart-item", {
         userId: user?._id,
@@ -59,24 +62,27 @@ export const updateCartQuantity = (foodItemId,quantity) => async(dispatch,getSta
         quantity,
        });
 
-       dispatch(updateCartSuccess(data.cart))
-    }catch(error){
-          dispatch(cartFail(error.response?.data?.message))
+       dispatch(updateCartSuccess(data.cart));
+    } catch (error) {
+       const msg = error.response?.data?.message || "Unable to update cart";
+       dispatch(cartFail(msg));
+       toast.error(msg);
     }
-}
+};
 
 //remove item from cart
-export const removeItemFromCart = (foodItemId) => async(dispatch,getState) =>{
-    try{
+export const removeItemFromCart = (foodItemId) => async (dispatch, getState) => {
+    try {
         const { user } = getState().user;
 
         const { data } = await api.delete("/v1/eats/cart/delete-cart-item", {
             data: { userId: user?._id, foodItemId },
         });
 
-        dispatch(removeCartSuccess(data))
-
-    }catch(error){
-         dispatch(cartFail(error.response?.data?.message))
+        dispatch(removeCartSuccess(data));
+    } catch (error) {
+        const msg = error.response?.data?.message || "Unable to remove item";
+        dispatch(cartFail(msg));
+        toast.error(msg);
     }
-}
+};

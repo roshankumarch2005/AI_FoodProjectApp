@@ -3,7 +3,7 @@ const FoodItem = require("../models/foodItem");
 const Restaurant = require("../models/restaurant");
 
 const POPULATE_CART_OPTIONS = [
-  { path: "items.foodItem", select: "name price images" },
+  { path: "items.foodItem", select: "name price images stock" },
   { path: "restaurant", select: "name" },
 ];
 
@@ -34,7 +34,7 @@ async function addItemToCart(req, res) {
     let cart = await Cart.findOne({ user: userId });
 
     if (cart) {
-      if (cart.restaurant.toString() !== restaurantId.toString()) {
+      if (cart.restaurant && cart.restaurant.toString() !== restaurantId.toString()) {
         await Cart.deleteOne({ _id: cart._id });
         cart = new Cart({
           user: userId,

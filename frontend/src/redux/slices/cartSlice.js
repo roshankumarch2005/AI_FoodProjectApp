@@ -24,8 +24,8 @@ const cartSlice = createSlice({
         },
         cartSuccess:(state,action)=>{
             state.loading = false;
-            state.cartItems = action.payload.items;
-            state.restaurant = action.payload.restaurant
+            state.cartItems = action.payload?.items || [];
+            state.restaurant = action.payload?.restaurant || {};
         },
         cartFail:(state,action)=>{
             state.loading= false;
@@ -33,7 +33,7 @@ const cartSlice = createSlice({
         },
 
         updateCartSuccess:(state,action)=>{
-            state.cartItems = action.payload.items
+            state.cartItems = action.payload?.items || [];
         },
         removeCartSuccess:(state,action)=>{
              state.cartItems=action.payload?.cart?.items || [];

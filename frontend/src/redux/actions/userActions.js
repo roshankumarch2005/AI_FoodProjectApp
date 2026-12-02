@@ -1,6 +1,8 @@
 //Dispatch => Call API =>Update state based on success or failure
 
 import api from "../../utils/api";
+import { clearCart } from "../slices/cartSlice";
+import { fetchCartItems } from "./cartActions";
 import {
   loginRequest,
   loginSuccess,
@@ -22,7 +24,11 @@ export const login = (email, password) => async (dispatch) => {
       email,
       password,
     });
+    if (data?.token) {
+      localStorage.setItem("token", data.token);
+    }
     dispatch(loginSuccess(data.data.user));
+    dispatch(fetchCartItems());
   } catch (error) {
     dispatch(loginFail(error.response?.data?.message || "Login Failed"));
   }
@@ -36,6 +42,9 @@ export const register = (userData) => async (dispatch) => {
     const { data } = await api.post("/v1/users/signup", userData, {
       headers: { "Content-Type": "application/json" },
     });
+    if (data?.token) {
+      localStorage.setItem("token", data.token);
+    }
     dispatch(loginSuccess(data.data.user));
   } catch (error) {
     dispatch(loginFail(error.response?.data?.message));
@@ -44,28 +53,17 @@ export const register = (userData) => async (dispatch) => {
 
 //load user
 export const loadUser = () => async (dispatch) => {
-  // try{
-  //     dispatch(loginRequest())
-
-  //     const {data} = await api.get("/v1/users/me")
-
-  //     dispatch(loginSuccess(data.user))
-
-  // }catch(error){
-  //     dispatch(loadUserFail(error.response?.data?.message))
-  // }
-
   try {
     dispatch(loginRequest());
 
     const { data } = await api.get("/v1/users/me");
 
-    console.log("loadUser response:", data);
-
     dispatch(loginSuccess(data.user));
+    dispatch(fetchCartItems());
   } catch (error) {
-    console.log("loadUser error:", error.response);
-
+    if (error.response?.status === 401) {
+      localStorage.removeItem("token");
+    }
     dispatch(loadUserFail(error.response?.data?.message));
   }
 };
@@ -88,9 +86,14 @@ export const updateProfile = (userData) => async (dispatch) => {
 //logout
 export const logout = () => async (dispatch) => {
   try {
-    await api.get("v1/users/logout");
+    await api.get("/v1/users/logout");
+    localStorage.removeItem("token");
+    dispatch(clearCart());
     dispatch(logoutSuccess());
   } catch (error) {
+    localStorage.removeItem("token");
+    dispatch(clearCart());
+    dispatch(logoutSuccess());
     dispatch(logoutFail(error.response?.data?.message));
   }
 };
