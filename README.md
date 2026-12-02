@@ -5,6 +5,7 @@ Full-stack food commerce and discovery application built during my **Full Stack 
 ## Live Deployment
 
 - **Frontend (Vercel):** [https://ai-food-project-app-smoky.vercel.app/](https://ai-food-project-app-smoky.vercel.app/)
+- **Backend (Render):** [https://ai-food-backend-mzbk.onrender.com/](https://ai-food-backend-mzbk.onrender.com/)
 
 ## Key Features
 
