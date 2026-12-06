@@ -1,7 +1,7 @@
 const axios = require("axios");
 
 const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODEL = "llama-3.1-8b-instant";
+const GROQ_MODEL = process.env.GROQ_MODEL || "qwen/qwen3.8-27b";
 
 /**
  * Extract valid JSON from raw model output, stripping optional markdown code fences.

@@ -4,7 +4,7 @@ const { buildFeastPlans } = require("./feastPlanner.service");
 const { extractLatLng, haversineDistanceKm, estimateDeliveryMinutes, DEFAULT_HUB } = require("../utils/geo");
 
 const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODEL = "llama-3.1-8b-instant";
+const GROQ_MODEL = process.env.GROQ_MODEL || "qwen/qwen3.8-27b";
 
 /**
  * Classifies natural conversation turn and executes live database tools.
