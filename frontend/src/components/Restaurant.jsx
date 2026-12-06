@@ -1,128 +1,166 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
+import {
+  Star,
+  MapPin,
+  MessageSquareText,
+  ChevronDown,
+  ChevronUp,
+  Trash2,
+  Leaf,
+  Utensils,
+} from "lucide-react";
 import { deleteRestaurant } from "../redux/actions/restaurantAction";
+import { getFallbackFoodImage } from "../utils/imageFallback";
+
+const SENTIMENT_META = {
+  positive: { label: "Great Customer Feedback", cls: "oi-badge-veg" },
+  negative: { label: "Mixed to Low Reviews", cls: "oi-badge-nonveg" },
+  mixed: { label: "Mixed Reviews", cls: "oi-badge-warn" },
+};
 
 const Restaurant = ({ restaurant }) => {
   const dispatch = useDispatch();
-  const [showAI, setShowAI] = useState(false);
+  const [showHighlights, setShowHighlights] = useState(false);
 
-  const { isAuthenticated, user } = useSelector(
-    (state) => state.user || {}
-  );
+  const { isAuthenticated, user } = useSelector((state) => state.user || {});
 
-  //DELETE
-  const handleDelete = () => {
-    if (!window.confirm("Delete this restaurant?")) return;
-
-    dispatch(deleteRestaurant(restaurant._id)).catch(() => {
-      alert("Unable to delete");
-    });
+  const handleDelete = (e) => {
+    e.preventDefault();
+    if (!window.confirm(`Delete "${restaurant.name}"?`)) return;
+    dispatch(deleteRestaurant(restaurant._id));
   };
+
+  const sentimentInfo = SENTIMENT_META[restaurant.reviewSentiment] || null;
+  const ratingText = Number(restaurant.ratings || 0).toFixed(1);
+
   return (
-    <div className="col-12 my-3">
-    <div className="card restaurant-card p-3">
-
-  <Link to={`/eats/stores/${restaurant._id}/menus`}>
-    <img
-      className="restaurant-image"
-      src={restaurant.images?.[0]?.url}
-      alt={restaurant.name}
-    />
-  </Link>
-
-  <div className="restaurant-info">
-
-    <h4>{restaurant.name}</h4>
-
-    <p className="rest_address">
-      {restaurant.address}
-    </p>
-
-    <div className="ratings">
-      <div className="rating-outer">
-        <div
-          className="rating-inner"
-          style={{
-            width: `${(restaurant.ratings / 5) * 100}%`,
+    <article className="oi-rest-card">
+      <Link
+        to={`/eats/stores/${restaurant._id}/menus`}
+        className="oi-rest-media"
+      >
+        <img
+          src={restaurant.images?.[0]?.url || getFallbackFoodImage(restaurant.name, "restaurant")}
+          alt={restaurant.name}
+          loading="lazy"
+          onError={(e) => {
+            e.currentTarget.onerror = null;
+            e.currentTarget.src = getFallbackFoodImage(restaurant.name, "restaurant");
           }}
-        ></div>
-      </div>
+        />
+        <div className="oi-media-badges">
+          <span
+            className={`oi-badge ${
+              restaurant.isVeg ? "oi-badge-veg" : "oi-badge-neutral"
+            }`}
+          >
+            {restaurant.isVeg ? <Leaf size={12} /> : <Utensils size={12} />}
+            {restaurant.isVeg ? "Pure Veg" : "Multi-Cuisine"}
+          </span>
 
-      <span>
-        ({restaurant.numOfReviews} Reviews)
-      </span>
-    </div>
+          <span className="oi-rating-badge">
+            <Star size={12} fill="currentColor" />
+            {ratingText}
+          </span>
+        </div>
+      </Link>
 
-    {restaurant.reviewSentiment && (
-  <>
-
-
-    <button
-      className="ai-btn"
-      onClick={() => setShowAI(!showAI)}
-    >
-      {showAI
-        ? "➖ Hide Summary"
-        : "💬 View Review Summary"}
-    </button>
-
-  
-  </>
-)}
-
-  </div>
-
-    {showAI && (
-      <div className="ai-insights-box">
-
-      <div className="ai-status">
-      Review Summary :{" "}
-          {restaurant.reviewSentiment === "positive"
-            ? "😊"
-            : restaurant.reviewSentiment === "negative"
-            ? "😞"
-            : "😐"}{" "}
-          <strong>
-            {restaurant.reviewSentiment}
-          </strong>
+      <div className="oi-rest-body">
+        <div className="oi-rest-top">
+          <Link to={`/eats/stores/${restaurant._id}/menus`}>
+            <h3 className="oi-rest-title">{restaurant.name}</h3>
+          </Link>
+          <span
+            style={{
+              fontSize: "0.78rem",
+              color: "var(--ink-muted)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {restaurant.numOfReviews || 0} reviews
+          </span>
         </div>
 
-        <ul>
-          {(restaurant.reviewSummaryBullets || []).map(
-            (point, index) => (
-              <li key={index}>{point}</li>
-            )
-          )}
-        </ul>
+        <p className="oi-rest-address">
+          <MapPin
+            size={13}
+            style={{ verticalAlign: "-2px", marginRight: "4px" }}
+          />
+          {restaurant.address}
+        </p>
 
-        <div className="mentions">
-          {(restaurant.reviewTopMentions || []).map(
-            (item, index) => (
-              <span
-                key={index}
-                className="mention-tag"
-              >
-                #{item}
-              </span>
-            )
-          )}
-        </div>
+        {sentimentInfo && (
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span className={`oi-badge ${sentimentInfo.cls}`}>
+              <MessageSquareText size={11} />
+              {sentimentInfo.label}
+            </span>
+          </div>
+        )}
 
-      </div>
-    )}
+        {showHighlights && (
+          <div className="oi-review-drawer">
+            <div style={{ fontWeight: 700, marginBottom: "4px" }}>
+              Review Highlights
+            </div>
+            <ul>
+              {(restaurant.reviewSummaryBullets || []).map((point, index) => (
+                <li key={index}>{point}</li>
+              ))}
+            </ul>
+            {(restaurant.reviewTopMentions || []).length > 0 && (
+              <div className="oi-tag-row">
+                {restaurant.reviewTopMentions.map((tag, index) => (
+                  <span key={index} className="oi-badge oi-badge-brand">
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
-</div>
-
- {isAuthenticated && user && user.role === "admin" && (
+        <div className="oi-rest-footer">
+          {restaurant.reviewSentiment ? (
             <button
-              className="btn btn-danger btn-sm mt-2"
-              onClick={handleDelete}
+              type="button"
+              className="oi-btn oi-btn-outline oi-btn-sm"
+              onClick={() => setShowHighlights((prev) => !prev)}
             >
-              Delete
+              <MessageSquareText size={13} />
+              {showHighlights ? "Hide Highlights" : "Review Highlights"}
+              {showHighlights ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             </button>
+          ) : (
+            <span style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+              No summary yet
+            </span>
           )}
-    </div>
+
+          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+            <Link
+              to={`/eats/stores/${restaurant._id}/menus`}
+              className="oi-btn oi-btn-primary oi-btn-sm"
+            >
+              View Menu
+            </Link>
+
+            {isAuthenticated && user?.role === "admin" && (
+              <button
+                type="button"
+                className="oi-btn oi-btn-danger oi-btn-sm"
+                onClick={handleDelete}
+                title="Delete restaurant"
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </article>
   );
 };
 

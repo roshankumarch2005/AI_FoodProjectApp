@@ -1,18 +1,29 @@
 const Coupon = require("../models/couponModel");
 const ErrorHandler = require("../utils/errorHandler");
 const catchAsync = require("../middlewares/catchAsyncErrors");
+const {
+  calculateCouponDiscount,
+  calculateDeliveryFee,
+  roundCurrency,
+} = require("../utils/pricing");
 
 exports.createCoupon = catchAsync(async (req, res, next) => {
-  const coupon = await Coupon.create(req.body);
-  res.status(200).json({
+  const payload = {
+    ...req.body,
+    couponName: (req.body.couponName || "").trim().toUpperCase(),
+  };
+  const coupon = await Coupon.create(payload);
+  res.status(201).json({
     status: "success",
     data: coupon,
   });
 });
 
-exports.getCoupon = catchAsync(async (req, res, next) => {
-  const coupons = await Coupon.find();
-  // if(!coupons) return next(new ErrorHandler(''))
+exports.getCoupon = catchAsync(async (req, res) => {
+  const onlyActive = req.query.active === "true";
+  const filter = onlyActive ? { expire: { $gt: new Date() } } : {};
+  const coupons = await Coupon.find(filter).sort({ minAmount: 1 });
+
   res.status(200).json({
     status: "success",
     data: coupons,
@@ -20,13 +31,19 @@ exports.getCoupon = catchAsync(async (req, res, next) => {
 });
 
 exports.updateCoupon = catchAsync(async (req, res, next) => {
-  const coupon = await Coupon.findByIdAndUpdate(req.params.couponId, req.body, {
+  const payload = { ...req.body };
+  if (payload.couponName) {
+    payload.couponName = payload.couponName.trim().toUpperCase();
+  }
+
+  const coupon = await Coupon.findByIdAndUpdate(req.params.couponId, payload, {
     new: true,
     runValidators: true,
   });
 
-  if (!coupon)
+  if (!coupon) {
     return next(new ErrorHandler("No Coupon found with that ID", 404));
+  }
 
   res.status(200).json({
     status: "success",
@@ -36,8 +53,9 @@ exports.updateCoupon = catchAsync(async (req, res, next) => {
 
 exports.deleteCoupon = catchAsync(async (req, res, next) => {
   const coupon = await Coupon.findByIdAndDelete(req.params.couponId);
-  if (!coupon)
+  if (!coupon) {
     return next(new ErrorHandler("No coupon found with given Id", 404));
+  }
 
   res.status(204).json({
     status: "success",
@@ -46,73 +64,45 @@ exports.deleteCoupon = catchAsync(async (req, res, next) => {
 
 exports.couponValidate = catchAsync(async (req, res, next) => {
   const { couponCode, cartItemsTotalAmount } = req.body;
+  const normalizedCode = (couponCode || "").trim().toUpperCase();
 
-  const coupon = await Coupon.aggregate([
-    {
-      $addFields: {
-        finalTotal: {
-          $cond: [
-            // if cartItemsTotalAmount >= minAmount
-            { $gte: [cartItemsTotalAmount, "$minAmount"] },
-            // If condition is true, apply discount
-            {
-              $subtract: [
-                cartItemsTotalAmount,
-                {
-                  $min: [
-                    {
-                      $multiply: [
-                        cartItemsTotalAmount,
-                        { $divide: ["$discount", 100] },
-                      ],
-                    },
-                    "$maxDiscount", // Replace maxDiscount with the actual value
-                  ],
-                },
-              ],
-            },
-            // else use original amount
-            cartItemsTotalAmount,
-          ],
-        },
-        message: {
-          $cond: [
-            { $gte: [cartItemsTotalAmount, "$minAmount"] },
-            "",
-            {
-              $concat: [
-                "add ₹ ",
-                {
-                  $toString: {
-                    $subtract: ["$minAmount", cartItemsTotalAmount],
-                  },
-                },
-                " more to avail this offer",
-              ],
-            },
-          ],
-        },
-      },
-    },
-    {
-      $project: {
-        _id: 0,
-        subTitle: 1,
-        couponName: 1,
-        details: 1,
-        minAmount: 1,
-        finalTotal: 1,
-        message: 1,
-      },
-    },
-  ]);
+  if (!normalizedCode) {
+    return next(new ErrorHandler("Coupon code is required.", 400));
+  }
 
+  const coupon = await Coupon.findOne({ couponName: normalizedCode });
   if (!coupon) {
     return next(new ErrorHandler("Invalid coupon code.", 404));
   }
 
+  const subtotal = Number(cartItemsTotalAmount) || 0;
+  const result = calculateCouponDiscount(coupon, subtotal);
+  const deliveryCharge = calculateDeliveryFee(subtotal);
+  const payableTotal = roundCurrency(result.finalSubtotal + deliveryCharge);
+
   res.status(200).json({
     status: "success",
-    data: coupon,
+    valid: result.valid,
+    discountAmount: result.discountAmount,
+    finalSubtotal: result.finalSubtotal,
+    deliveryCharge,
+    payableTotal,
+    message: result.message,
+    data: [
+      {
+        couponName: coupon.couponName,
+        subTitle: coupon.subTitle,
+        details: coupon.details,
+        minAmount: coupon.minAmount,
+        discount: coupon.discount,
+        maxDiscount: coupon.maxDiscount,
+        valid: result.valid,
+        discountAmount: result.discountAmount,
+        finalTotal: result.finalSubtotal,
+        deliveryCharge,
+        payableTotal,
+        message: result.message,
+      },
+    ],
   });
 });

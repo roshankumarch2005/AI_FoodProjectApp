@@ -1,140 +1,310 @@
 import React, { useEffect, useState } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
-import { getMenus, addItemToMenu, createMenu } from "../redux/actions/menuActions";
-import { getRestaurants } from "../redux/actions/restaurantAction";
+import {
+  Star,
+  MapPin,
+  Sparkles,
+  ArrowLeft,
+  Send,
+  Search as SearchIcon,
+  Leaf,
+  Plus,
+} from "lucide-react";
+import { getMenus } from "../redux/actions/menuActions";
 import Fooditem from "./Fooditem";
+import Loader from "./layout/Loader";
+import Message from "./Message";
 import api from "../utils/api";
+import { getFallbackFoodImage } from "../utils/imageFallback";
 
 const Menu = () => {
   const { id } = useParams();
   const dispatch = useDispatch();
+  const navigate = useNavigate();
 
-  const { menus, menuId, loading, error, addError } = useSelector(
-    (state) => state.menus
-  );
-
+  const { menus = [], loading, error } = useSelector((state) => state.menus);
   const { isAuthenticated, user } = useSelector((state) => state.user);
 
-  const [showMenuCreate, setShowMenuCreate] = useState(false);
-  const [newMenuCategory, setNewMenuCategory] = useState("");
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [itemToAdd, setItemToAdd] = useState({ category: "", foodItemId: "" });
+  const [storeInfo, setStoreInfo] = useState(null);
+  const [reviewsData, setReviewsData] = useState(null);
+  const [activeTab, setActiveTab] = useState("menu");
+  const [selectedCategory, setSelectedCategory] = useState("ALL");
+  const [dishQuery, setDishQuery] = useState("");
+  const [vegDishesOnly, setVegDishesOnly] = useState(false);
 
-  const [newFood, setNewFood] = useState({
-    name: "",
-    price: "",
-    description: "",
-    stock: "",
-    imageUrl: "",
-  });
+  // Review submission state
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   useEffect(() => {
     dispatch(getMenus(id));
-    dispatch(getRestaurants());
+
+    let active = true;
+    Promise.all([
+      api.get(`/v1/eats/stores/${id}`),
+      api.get(`/v1/ai/stores/${id}/reviews`),
+    ])
+      .then(([storeRes, revRes]) => {
+        if (!active) return;
+        setStoreInfo(storeRes.data.data);
+        setReviewsData(revRes.data);
+      })
+      .catch(() => {
+        // Non-blocking: menu grid still renders
+      });
+
+    return () => {
+      active = false;
+    };
   }, [dispatch, id]);
 
-  const submitMenuCreation = async (e) => {
+  const handleReviewSubmit = async (e) => {
     e.preventDefault();
-    if (!newMenuCategory) return;
-
-    const result = await dispatch(
-      createMenu({ restaurantId: id, category: newMenuCategory })
-    );
-
-    if (createMenu.fulfilled.match(result)) {
-      dispatch(getMenus(id));
-      setShowMenuCreate(false);
-      setNewMenuCategory("");
+    if (!isAuthenticated) {
+      toast.info("Please sign in to post a review");
+      navigate("/users/login");
+      return;
     }
-  };
+    if (!comment.trim()) {
+      toast.warning("Write a short review comment first");
+      return;
+    }
 
-  const submitNewFood = async (e) => {
-    e.preventDefault();
+    setSubmittingReview(true);
     try {
-      const payload = {
-        ...newFood,
-        price: parseFloat(newFood.price) || 0,
-        stock: parseInt(newFood.stock, 10) || 0,
-        restaurant: id,
-      };
-
-      const { data } = await api.post("/v1/eats/item", payload, {
-        headers: { "Content-Type": "application/json" },
+      const { data } = await api.put(`/v1/ai/stores/${id}/review`, {
+        rating,
+        Comment: comment.trim(),
       });
-
-      const created = data.data;
-      setItemToAdd({ ...itemToAdd, foodItemId: created._id });
-      setNewFood({
-        name: "",
-        price: "",
-        description: "",
-        stock: "",
-        imageUrl: "",
-      });
-
-      return created;
+      toast.success("Review published & AI summary updated");
+      setComment("");
+      setStoreInfo(data.restaurant);
+      setReviewsData((prev) => ({
+        ...prev,
+        ratings: data.restaurant.ratings,
+        numOfReviews: data.restaurant.numOfReviews,
+        reviewSentiment: data.restaurant.reviewSentiment,
+        reviewSummaryBullets: data.restaurant.reviewSummaryBullets || [],
+        reviewTopMentions: data.restaurant.reviewTopMentions || [],
+        reviews: data.reviews || [],
+      }));
     } catch (err) {
-      console.error("unable to create food item", err);
-      toast.error(err.response?.data?.message || err.message);
-      return null;
+      toast.error(err.response?.data?.message || "Failed to publish review");
+    } finally {
+      setSubmittingReview(false);
     }
   };
+
+  const categories = menus.map((m) => m.category).filter(Boolean);
+  const queryLow = dishQuery.trim().toLowerCase();
+
+  const nonVegRegex = /\b(chicken|mutton|lamb|fish|prawn|shrimp|egg|keema|beef|pork|sushi|salmon|crab|zinger|wings)\b/i;
+
+  const visibleCategories = menus
+    .filter((m) => selectedCategory === "ALL" || m.category === selectedCategory)
+    .map((m) => ({
+      ...m,
+      items: (m.items || []).filter((item) => {
+        if (!item) return false;
+        if (
+          queryLow &&
+          !item.name?.toLowerCase().includes(queryLow) &&
+          !(item.aiDescription || item.description || "")
+            .toLowerCase()
+            .includes(queryLow)
+        ) {
+          return false;
+        }
+        if (vegDishesOnly && !storeInfo?.isVeg) {
+          const text = `${item.name} ${item.description || ""}`;
+          const explicitVeg = /\b(pure\s*veg|veg|vegetarian|paneer|aloo|gobi|mushroom|dal|palak|chana|sabzi|chaat)\b/i.test(text) && !/\bnon[\s-]*veg\b/i.test(text);
+          if (!explicitVeg && nonVegRegex.test(text)) {
+            return false;
+          }
+        }
+        return true;
+      }),
+    }))
+    .filter((m) => m.items.length > 0);
 
   return (
     <div>
-      {loading ? (
-        <p>Loading menus...</p>
-      ) : error ? (
-        <p>Error: {error}</p>
-      ) : menus && menus.length > 0 ? (
-        menus.map((menu) => {
-          const deleteMenu = async () => {
-            if (!window.confirm("Delete this menu category?")) return;
-            try {
-              await api.delete(`/v1/eats/stores/${id}/menus/${menu._id}`);
-              dispatch(getMenus(id));
-            } catch (err) {
-              console.error(err);
-              toast.error(err.response?.data?.message || "Unable to delete menu");
-            }
-          };
+      <div style={{ marginBottom: "14px", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+        <Link to="/" className="oi-btn oi-btn-outline oi-btn-sm">
+          <ArrowLeft size={14} /> Back to Restaurants
+        </Link>
 
-          return (
-            <div key={menu._id}>
-              <div className="d-flex align-items-center">
-                <h2 className="mr-2">{menu.category}</h2>
+        {user?.role === "admin" && (
+          <Link to="/admin" className="oi-btn oi-btn-dark oi-btn-sm">
+            <Plus size={14} /> Manage Menu in Admin Console
+          </Link>
+        )}
+      </div>
 
-                {isAuthenticated && user && user.role === "admin" && (
-                  <>
-                    <button
-                      className="btn btn-sm btn-outline-primary"
-                      onClick={() => {
-                        setItemToAdd({
-                          category: menu.category,
-                          foodItemId: "",
-                        });
-                        setShowAddModal(true);
-                      }}
-                    >
-                      + item
-                    </button>
-
-                    <button
-                      className="btn btn-sm btn-danger ml-2"
-                      onClick={deleteMenu}
-                    >
-                      Delete
-                    </button>
-                  </>
+      {/* Store Hero Banner */}
+      {storeInfo && (
+        <section className="oi-store-banner">
+          <div className="oi-store-banner-left">
+            <img
+              src={storeInfo.images?.[0]?.url || getFallbackFoodImage(storeInfo.name, "restaurant")}
+              alt={storeInfo.name}
+              className="oi-store-thumb"
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = getFallbackFoodImage(storeInfo.name, "restaurant");
+              }}
+            />
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                <h1 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: "1.65rem" }}>
+                  {storeInfo.name}
+                </h1>
+                {storeInfo.isVeg && (
+                  <span className="oi-badge oi-badge-veg">
+                    <Leaf size={12} /> Pure Veg
+                  </span>
                 )}
               </div>
+              <p style={{ margin: "6px 0 0", color: "var(--ink-secondary)", fontSize: "0.88rem" }}>
+                <MapPin size={14} style={{ verticalAlign: "-2px", marginRight: "4px" }} />
+                {storeInfo.address}
+              </p>
+            </div>
+          </div>
 
-              <hr />
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <div style={{ textAlign: "right" }}>
+              <div className="oi-rating-badge" style={{ fontSize: "0.9rem", padding: "5px 10px" }}>
+                <Star size={14} fill="currentColor" />
+                {Number(storeInfo.ratings || 0).toFixed(1)}
+              </div>
+              <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)", marginTop: "4px" }}>
+                {storeInfo.numOfReviews || 0} verified reviews
+              </div>
+            </div>
 
-              {menu.items && menu.items.length > 0 ? (
-                <div className="row">
+            {storeInfo.reviewSentiment && (
+              <span className="oi-badge oi-badge-brand">
+                <Sparkles size={12} />
+                AI: {storeInfo.reviewSentiment}
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Tabs */}
+      <div className="oi-tabs" role="tablist">
+        <button
+          type="button"
+          className={`oi-tab ${activeTab === "menu" ? "active" : ""}`}
+          onClick={() => setActiveTab("menu")}
+        >
+          Full Menu
+        </button>
+        <button
+          type="button"
+          className={`oi-tab ${activeTab === "reviews" ? "active" : ""}`}
+          onClick={() => setActiveTab("reviews")}
+        >
+          Reviews &amp; AI Insights ({reviewsData?.numOfReviews ?? storeInfo?.numOfReviews ?? 0})
+        </button>
+      </div>
+
+      {activeTab === "menu" ? (
+        <>
+          {/* Category Pills & Dish Search */}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "12px",
+              flexWrap: "wrap",
+              marginBottom: "22px",
+            }}
+          >
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`oi-filter-chip ${selectedCategory === "ALL" ? "active" : ""}`}
+                onClick={() => setSelectedCategory("ALL")}
+              >
+                All Categories
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  aria-pressed={selectedCategory === cat}
+                  className={`oi-filter-chip ${selectedCategory === cat ? "active" : ""}`}
+                  onClick={() =>
+                    setSelectedCategory((prev) => (prev === cat ? "ALL" : cat))
+                  }
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`oi-filter-chip ${vegDishesOnly ? "active-veg" : ""}`}
+                onClick={() => setVegDishesOnly((p) => !p)}
+              >
+                <Leaf size={14} /> Veg Picks
+              </button>
+              <div style={{ position: "relative" }}>
+                <SearchIcon
+                  size={15}
+                  style={{
+                    position: "absolute",
+                    left: "10px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    color: "var(--ink-muted)",
+                  }}
+                />
+                <input
+                  type="search"
+                  className="oi-input"
+                  style={{ paddingLeft: "32px", width: "210px" }}
+                  placeholder="Filter dishes..."
+                  value={dishQuery}
+                  onChange={(e) => setDishQuery(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          {loading ? (
+            <Loader grid />
+          ) : error ? (
+            <Message variant="danger">{error}</Message>
+          ) : visibleCategories.length > 0 ? (
+            visibleCategories.map((menu) => (
+              <section key={menu._id || menu.category} style={{ marginBottom: "34px" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "baseline",
+                    gap: "10px",
+                    borderBottom: "1px solid var(--border)",
+                    paddingBottom: "8px",
+                    marginBottom: "16px",
+                  }}
+                >
+                  <h2 style={{ margin: 0, fontSize: "1.25rem" }}>{menu.category}</h2>
+                  <span style={{ color: "var(--ink-muted)", fontSize: "0.84rem" }}>
+                    ({menu.items.length})
+                  </span>
+                </div>
+
+                <div className="oi-dish-grid">
                   {menu.items.map((fooditem) => (
                     <Fooditem
                       key={fooditem._id}
@@ -143,215 +313,133 @@ const Menu = () => {
                     />
                   ))}
                 </div>
-              ) : (
-                <p>No menus available</p>
-              )}
-            </div>
-          );
-        })
+              </section>
+            ))
+          ) : (
+            <Message variant="info">No dishes match your filter in this menu.</Message>
+          )}
+        </>
       ) : (
-        <p> No menus Available</p>
-      )}
-
-      {/* add menu button */}
-      {isAuthenticated && user && user.role === "admin" && (
-        <div className="my-3">
-          <button
-            className="btn btn-primary"
-            onClick={() => setShowMenuCreate(true)}
-          >
-            + Add Menu
-          </button>
-        </div>
-      )}
-
-      {/* create menu modal */}
-      {showMenuCreate && (
-        <div className="create-modal">
-          <div className="create-content">
-            <h3>Create Menu Category</h3>
-
-            <form onSubmit={submitMenuCreation}>
-              <div className="form-group">
-                <label>Category Name</label>
-                <input
-                  type="text"
-                  value={newMenuCategory}
-                  onChange={(e) => setNewMenuCategory(e.target.value)}
-                  required
-                />
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))",
+            gap: "22px",
+            alignItems: "start",
+          }}
+        >
+          {/* Left: AI Insights + Write Review */}
+          <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+            <div className="oi-panel">
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
+                <Sparkles size={18} color="var(--brand)" />
+                <h3 style={{ margin: 0, fontSize: "1.05rem" }}>AI Review Intelligence</h3>
               </div>
 
-              <button className="btn btn-primary" type="submit">
-                Create
-              </button>
+              {reviewsData?.reviewSentiment ? (
+                <>
+                  <div style={{ marginBottom: "10px" }}>
+                    Overall Sentiment:{" "}
+                    <span className="oi-badge oi-badge-brand" style={{ textTransform: "capitalize" }}>
+                      {reviewsData.reviewSentiment}
+                    </span>
+                  </div>
+                  <ul style={{ margin: "0 0 12px 18px", padding: 0, color: "var(--ink-secondary)", fontSize: "0.9rem" }}>
+                    {(reviewsData.reviewSummaryBullets || []).map((pt, idx) => (
+                      <li key={idx} style={{ marginBottom: "6px" }}>
+                        {pt}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="oi-tag-row">
+                    {(reviewsData.reviewTopMentions || []).map((tag, idx) => (
+                      <span key={idx} className="oi-badge oi-badge-neutral">
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: "0.9rem" }}>
+                  No AI summary yet. Submit the first review to generate one.
+                </p>
+              )}
+            </div>
 
-              <button
-                className="btn btn-secondary ml-2"
-                type="button"
-                onClick={() => setShowMenuCreate(false)}
-              >
-                Cancel
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+            <form className="oi-panel" onSubmit={handleReviewSubmit}>
+              <h3 style={{ margin: "0 0 12px", fontSize: "1.05rem" }}>Leave a Review</h3>
 
-      {/* add item modal */}
-      {showAddModal && (
-        <div className="create-modal">
-          <div className="create-content">
-            <h3>Add Food Item</h3>
-
-            {addError && <p className="text-danger">{addError}</p>}
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-
-                const created = await submitNewFood(e);
-
-                if (created && created._id) {
-                  dispatch(
-                    addItemToMenu({
-                      menuId,
-                      category: itemToAdd.category,
-                      foodItemId: created._id,
-                      restaurantId: id,
-                    })
-                  ).then(() => {
-                    dispatch(getMenus(id)); // optional refresh
-                    setShowAddModal(false);
-                  });
-                }
-              }}
-            >
-              <div className="form-group">
-                <label>Menu Category</label>
-
+              <div className="oi-field">
+                <label htmlFor="rating_select">Rating</label>
                 <select
-                  value={itemToAdd.category}
-                  onChange={(e) =>
-                    setItemToAdd({
-                      ...itemToAdd,
-                      category: e.target.value,
-                    })
-                  }
-                  required
+                  id="rating_select"
+                  className="oi-select"
+                  value={rating}
+                  onChange={(e) => setRating(Number(e.target.value))}
                 >
-                  <option value="">Select</option>
-                  {menus.map((m) => (
-                    <option key={m._id} value={m.category}>
-                      {m.category}
-                    </option>
-                  ))}
+                  <option value={5}>5 ★ (Exceptional)</option>
+                  <option value={4}>4 ★ (Very Good)</option>
+                  <option value={3}>3 ★ (Good)</option>
+                  <option value={2}>2 ★ (Fair)</option>
+                  <option value={1}>1 ★ (Poor)</option>
                 </select>
               </div>
 
-              <h5 className="mt-3">Create New Food Item</h5>
-
-              <div className="form-group">
-                <input
-                  type="text"
-                  placeholder="Name"
-                  value={newFood.name}
-                  onChange={(e) =>
-                    setNewFood({ ...newFood, name: e.target.value })
-                  }
+              <div className="oi-field">
+                <label htmlFor="review_comment">Your Feedback</label>
+                <textarea
+                  id="review_comment"
+                  rows={3}
+                  className="oi-textarea"
+                  placeholder="Share taste, portion size, packaging, or delivery notes..."
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
                   required
                 />
               </div>
-
-              <div className="form-group d-flex align-items-center">
-                <input
-                  type="number"
-                  placeholder="Price"
-                  value={newFood.price}
-                  onChange={(e) =>
-                    setNewFood({ ...newFood, price: e.target.value })
-                  }
-                  required
-                />
-              </div>
-
-              <div className="form-group d-flex align-items-center">
-                <input
-                  type="text"
-                  placeholder="Description"
-                  value={newFood.description}
-                  onChange={(e) =>
-                    setNewFood({
-                      ...newFood,
-                      description: e.target.value,
-                    })
-                  }
-                  required
-                />
-
-                <button
-                  type="button"
-                  className="btn btn-sm btn-info ml-2"
-                  onClick={async () => {
-                    if (!newFood.name) return toast.warning("Enter name first");
-
-                    try {
-                      const { data } = await api.post("/v1/ai/generate-food-ai", {
-                        name: newFood.name,
-                        category: itemToAdd.category || "Veg",
-                        spiceLevel: "Medium",
-                        price: newFood.price || 0,
-                      });
-
-                      setNewFood({
-                        ...newFood,
-                        description: data.data.description,
-                      });
-                    } catch (err) {
-                      console.error(err);
-                      toast.error(err.response?.data?.message || "Failed to generate description");
-                    }
-                  }}
-                >
-                  AI desc
-                </button>
-              </div>
-
-              <div className="form-group">
-                <input
-                  type="number"
-                  placeholder="Stock"
-                  value={newFood.stock}
-                  onChange={(e) =>
-                    setNewFood({ ...newFood, stock: e.target.value })
-                  }
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <input
-                  type="text"
-                  placeholder="Image URL"
-                  value={newFood.imageUrl}
-                  onChange={(e) =>
-                    setNewFood({ ...newFood, imageUrl: e.target.value })
-                  }
-                />
-              </div>
-
-              <button className="btn btn-primary" type="submit">
-                Add
-              </button>
 
               <button
-                className="btn btn-secondary ml-2"
-                type="button"
-                onClick={() => setShowAddModal(false)}
+                type="submit"
+                className="oi-btn oi-btn-primary"
+                disabled={submittingReview}
               >
-                Cancel
+                <Send size={14} />
+                {submittingReview ? "Analyzing & Posting..." : "Submit Review"}
               </button>
             </form>
+          </div>
+
+          {/* Right: Customer Reviews Feed */}
+          <div className="oi-panel">
+            <h3 style={{ margin: "0 0 14px", fontSize: "1.05rem" }}>
+              Customer Reviews ({reviewsData?.reviews?.length || 0})
+            </h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px", maxHeight: "520px", overflowY: "auto" }}>
+              {(reviewsData?.reviews || []).slice(0, 30).map((rev, idx) => (
+                <div
+                  key={rev._id || idx}
+                  style={{
+                    paddingBottom: "12px",
+                    borderBottom: "1px solid var(--border)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong style={{ fontSize: "0.9rem" }}>{rev.name}</strong>
+                    <span className="oi-rating-badge">
+                      <Star size={11} fill="currentColor" /> {rev.rating}
+                    </span>
+                  </div>
+                  <p style={{ margin: "6px 0 0", fontSize: "0.86rem", color: "var(--ink-secondary)" }}>
+                    {rev.Comment}
+                  </p>
+                </div>
+              ))}
+              {(!reviewsData?.reviews || reviewsData.reviews.length === 0) && (
+                <p style={{ color: "var(--ink-muted)", fontSize: "0.88rem" }}>
+                  No customer reviews yet.
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}

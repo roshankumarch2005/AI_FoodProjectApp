@@ -4,15 +4,6 @@ module.exports = (err, req, res, next) => {
   err.statusCode = err.statusCode || 500;
   const env = (process.env.NODE_ENV || "PRODUCTION").toUpperCase();
 
-  if (env === "DEVELOPMENT") {
-    return res.status(err.statusCode).json({
-      success: false,
-      error: err,
-      errMessage: err.message,
-      stack: err.stack,
-    });
-  }
-
   let error = { ...err };
   error.message = err.message;
   error.statusCode = err.statusCode;
@@ -23,25 +14,36 @@ module.exports = (err, req, res, next) => {
   }
 
   if (err.name === "ValidationError") {
-    const message = Object.values(err.errors).map((value) => value.message);
+    const message = Object.values(err.errors)
+      .map((value) => value.message)
+      .join(", ");
     error = new ErrorHandler(message, 400);
   }
 
   if (err.code === 11000) {
-    const message = `Duplicate ${Object.keys(err.keyValue)} entered`;
+    const message = `Duplicate ${Object.keys(err.keyValue).join(", ")} entered`;
     error = new ErrorHandler(message, 400);
   }
 
   if (err.name === "JsonWebTokenError") {
-    error = new ErrorHandler("JSON Web Token is invalid. Try Again!!!", 400);
+    error = new ErrorHandler("JSON Web Token is invalid. Try Again!", 401);
   }
 
   if (err.name === "TokenExpiredError") {
-    error = new ErrorHandler("JSON Web Token is expired. Try Again!!!", 400);
+    error = new ErrorHandler("JSON Web Token is expired. Try Again!", 401);
   }
 
-  return res.status(error.statusCode || 500).json({
+  const responseBody = {
     success: false,
     message: error.message || "Internal Server Error",
-  });
+  };
+
+  if (env === "DEVELOPMENT") {
+    responseBody.errMessage = responseBody.message;
+    if ((error.statusCode || 500) >= 500) {
+      responseBody.stack = err.stack;
+    }
+  }
+
+  return res.status(error.statusCode || 500).json(responseBody);
 };

@@ -6,8 +6,10 @@ backend/node_modules/
 # environment
 .env
 *.env
+!*.env.example
 config.env
 backend/config/config.env
+!backend/config/config.env.example
 
 # build
 dist/

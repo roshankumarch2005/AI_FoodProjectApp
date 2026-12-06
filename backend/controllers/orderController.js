@@ -3,21 +3,55 @@ const Cart = require("../models/cartModel");
 const { ObjectId } = require("mongodb");
 const ErrorHandler = require("../utils/errorHandler");
 const catchAsyncErrors = require("../middlewares/catchAsyncErrors");
-const dotenv = require("dotenv");
+const { loadEnv } = require("../utils/env");
 
-dotenv.config({ path: "./config/config.env" });
-const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+loadEnv();
 
-// Create a new order => /api/v1/eats/orders/new
+let stripeClient = null;
+function getStripe() {
+  if (!stripeClient) {
+    const Stripe = require("stripe");
+    stripeClient = Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_dummy");
+  }
+  return stripeClient;
+}
+
+// Create a new order (idempotent per Stripe PaymentIntent) => /api/v1/eats/orders/new
 exports.newOrder = catchAsyncErrors(async (req, res, next) => {
   const { session_id } = req.body;
   if (!session_id) {
     return next(new ErrorHandler("Stripe session ID is required", 400));
   }
 
-  const session = await stripe.checkout.sessions.retrieve(session_id, {
+  const session = await getStripe().checkout.sessions.retrieve(session_id, {
     expand: ["customer"],
   });
+
+  if (session.payment_status !== "paid") {
+    return next(new ErrorHandler("Payment has not been completed", 400));
+  }
+
+  if (
+    session.metadata?.userId &&
+    String(session.metadata.userId) !== String(req.user._id)
+  ) {
+    return next(
+      new ErrorHandler("Forbidden: Checkout session does not belong to you", 403)
+    );
+  }
+
+  const paymentIntentId =
+    typeof session.payment_intent === "string"
+      ? session.payment_intent
+      : session.payment_intent?.id || session.id;
+
+  const existingOrder = await Order.findOne({ "paymentInfo.id": paymentIntentId });
+  if (existingOrder) {
+    return res.status(200).json({
+      success: true,
+      order: existingOrder,
+    });
+  }
 
   const cart = await Cart.findOne({ user: req.user._id })
     .populate({
@@ -51,19 +85,32 @@ exports.newOrder = catchAsyncErrors(async (req, res, next) => {
   }));
 
   const paymentInfo = {
-    id: session.payment_intent,
+    id: paymentIntentId,
     status: session.payment_status,
   };
+
+  const itemsSubtotal = orderItems.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
+  const discountAmount = Number(session.metadata?.discountAmount || 0);
+  const couponCode = session.metadata?.couponCode || "";
+  const deliveryNotes = session.metadata?.deliveryNotes || "";
+  const deliveryCharge = +(session.shipping_cost?.amount_subtotal || 0) / 100;
+  const finalTotal = +(session.amount_total || 0) / 100;
 
   const order = await Order.create({
     orderItems,
     deliveryInfo,
+    deliveryNotes,
     paymentInfo,
-    deliveryCharge: +(session.shipping_cost?.amount_subtotal || 0) / 100,
-    itemsPrice: +(session.amount_subtotal || 0) / 100,
-    finalTotal: +(session.amount_total || 0) / 100,
-    user: req.user.id,
-    restaurant: cart.restaurant._id,
+    couponCode,
+    discountAmount,
+    deliveryCharge,
+    itemsPrice: itemsSubtotal,
+    finalTotal,
+    user: req.user._id,
+    restaurant: cart.restaurant?._id,
     paidAt: Date.now(),
   });
 
@@ -75,7 +122,7 @@ exports.newOrder = catchAsyncErrors(async (req, res, next) => {
   });
 });
 
-// Get single order => /api/v1/eats/orders/:id
+// Get single order (owner or admin only) => /api/v1/eats/orders/:id
 exports.getSingleOrder = catchAsyncErrors(async (req, res, next) => {
   const order = await Order.findById(req.params.id)
     .populate("user", "name email")
@@ -84,6 +131,16 @@ exports.getSingleOrder = catchAsyncErrors(async (req, res, next) => {
 
   if (!order) {
     return next(new ErrorHandler("No Order found with this ID", 404));
+  }
+
+  const ownerId = order.user?._id ? order.user._id : order.user;
+  if (
+    String(ownerId) !== String(req.user._id) &&
+    req.user.role !== "admin"
+  ) {
+    return next(
+      new ErrorHandler("You are not authorized to view this order", 403)
+    );
   }
 
   res.status(200).json({
@@ -96,6 +153,7 @@ exports.getSingleOrder = catchAsyncErrors(async (req, res, next) => {
 exports.myOrders = catchAsyncErrors(async (req, res) => {
   const userId = new ObjectId(req.user.id);
   const orders = await Order.find({ user: userId })
+    .sort({ createdAt: -1 })
     .populate("user", "name email")
     .populate("restaurant")
     .exec();
@@ -106,9 +164,12 @@ exports.myOrders = catchAsyncErrors(async (req, res) => {
   });
 });
 
-// Get all orders - ADMIN => /api/v1/admin/orders/
+// Get all orders - ADMIN => /api/v1/eats/orders/admin/all
 exports.allOrders = catchAsyncErrors(async (req, res) => {
-  const orders = await Order.find();
+  const orders = await Order.find()
+    .sort({ createdAt: -1 })
+    .populate("user", "name email")
+    .populate("restaurant", "name");
 
   const totalAmount = orders.reduce(
     (sum, order) => sum + (order.finalTotal || 0),
@@ -118,6 +179,49 @@ exports.allOrders = catchAsyncErrors(async (req, res) => {
   res.status(200).json({
     success: true,
     totalAmount,
+    count: orders.length,
     orders,
+  });
+});
+
+// Update order status - ADMIN => /api/v1/eats/orders/admin/:id/status
+exports.updateOrderStatus = catchAsyncErrors(async (req, res, next) => {
+  const { status } = req.body;
+  const validStatuses = Order.ORDER_STATUSES || [
+    "Processing",
+    "Confirmed",
+    "Preparing",
+    "Out for Delivery",
+    "Delivered",
+    "Cancelled",
+  ];
+
+  if (!status || !validStatuses.includes(status)) {
+    return next(
+      new ErrorHandler(
+        `Invalid status. Expected one of: ${validStatuses.join(", ")}`,
+        400
+      )
+    );
+  }
+
+  const order = await Order.findById(req.params.id);
+  if (!order) {
+    return next(new ErrorHandler("No Order found with this ID", 404));
+  }
+
+  order.orderStatus = status;
+  order.statusHistory = order.statusHistory || [];
+  order.statusHistory.push({ status, at: new Date() });
+
+  if (status === "Delivered" && !order.deliveredAt) {
+    order.deliveredAt = new Date();
+  }
+
+  await order.save();
+
+  res.status(200).json({
+    success: true,
+    order,
   });
 });

@@ -5,7 +5,6 @@ const catchAsync = require("../middlewares/catchAsyncErrors");
 // GET ALL MENUS
 exports.getAllMenus = catchAsync(async (req, res) => {
   const filter = req.params.storeId ? { restaurant: req.params.storeId } : {};
-
   const menu = await Menu.find(filter).populate("menu.items");
 
   res.status(200).json({
@@ -15,20 +14,71 @@ exports.getAllMenus = catchAsync(async (req, res) => {
   });
 });
 
-// CREATE MENU
-exports.createMenu = catchAsync(async (req, res) => {
-  const menu = await Menu.create(req.body);
+// CREATE MENU CATEGORY (merges into existing restaurant Menu doc if present)
+exports.createMenu = catchAsync(async (req, res, next) => {
+  const restaurantId = req.params.storeId || req.body.restaurant;
+  const incomingCategories = Array.isArray(req.body.menu)
+    ? req.body.menu
+    : req.body.category
+      ? [{ category: req.body.category, items: [] }]
+      : [];
+
+  if (!restaurantId) {
+    return next(new ErrorHandler("Restaurant ID is required", 400));
+  }
+
+  let menuDoc = await Menu.findOne({ restaurant: restaurantId });
+
+  if (menuDoc) {
+    for (const catObj of incomingCategories) {
+      const catName = (catObj.category || "").trim();
+      if (!catName) continue;
+      const exists = menuDoc.menu.some(
+        (c) => c.category.toLowerCase() === catName.toLowerCase()
+      );
+      if (!exists) {
+        menuDoc.menu.push({ category: catName, items: catObj.items || [] });
+      }
+    }
+    await menuDoc.save();
+    await menuDoc.populate("menu.items");
+    return res.status(200).json({
+      status: "success",
+      data: menuDoc,
+    });
+  }
+
+  const created = await Menu.create({
+    restaurant: restaurantId,
+    menu: incomingCategories,
+  });
 
   res.status(201).json({
     status: "success",
-    data: menu,
+    data: created,
   });
 });
 
-// DELETE MENU
+// DELETE MENU (supports deleting whole Menu doc OR a single category via ?category=)
 exports.deleteMenu = catchAsync(async (req, res, next) => {
-  const menu = await Menu.findByIdAndDelete(req.params.menuId);
+  const categoryName = req.query.category;
 
+  if (categoryName) {
+    const menuDoc = await Menu.findById(req.params.menuId);
+    if (!menuDoc) {
+      return next(new ErrorHandler("No document found with that ID", 404));
+    }
+    menuDoc.menu = menuDoc.menu.filter(
+      (c) => c.category.toLowerCase() !== categoryName.toLowerCase()
+    );
+    await menuDoc.save();
+    return res.status(200).json({
+      status: "success",
+      data: menuDoc,
+    });
+  }
+
+  const menu = await Menu.findByIdAndDelete(req.params.menuId);
   if (!menu) {
     return next(new ErrorHandler("No document found with that ID", 404));
   }
@@ -48,18 +98,21 @@ exports.addItemToMenu = catchAsync(async (req, res, next) => {
   }
 
   const menu = await Menu.findById(menuId);
-
   if (!menu) {
     return next(new ErrorHandler("Menu not found", 404));
   }
 
-  let cat = menu.menu.find((c) => c.category === category);
+  let cat = menu.menu.find(
+    (c) => c.category.toLowerCase() === (category || "").trim().toLowerCase()
+  );
   if (!cat) {
-    cat = { category, items: [] };
+    cat = { category: (category || "Specials").trim(), items: [] };
     menu.menu.push(cat);
   }
 
-  cat.items.push(foodItemId);
+  if (!cat.items.some((id) => String(id) === String(foodItemId))) {
+    cat.items.push(foodItemId);
+  }
 
   await menu.save();
   await menu.populate("menu.items");

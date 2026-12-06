@@ -5,9 +5,17 @@ const { protect } = require("../controllers/authController");
 const { authorizeRoles } = require("../middlewares/authorizeRoles");
 
 router.get("/test", (req, res) => {
-  res.send("AI route working");
+  res.json({ status: "ok", message: "AI route working" });
 });
 
+// Public customer AI Craving Concierge & Review feed
+router.post("/recommend", aiController.recommendDishes);
+router.get("/stores/:id/reviews", aiController.getRestaurantReviews);
+
+// Customer review submission (re-runs AI review analysis)
+router.put("/stores/:id/review", protect, aiController.addReview);
+
+// Admin AI tools
 router.post(
   "/generate-food-ai",
   protect,
@@ -22,13 +30,18 @@ router.post(
   aiController.generateAndSaveFoodAI
 );
 
+router.post(
+  "/admin/enrich-missing",
+  protect,
+  authorizeRoles("admin"),
+  aiController.enrichMissingFoodAI
+);
+
 router.put(
   "/admin/restaurants/:id/analyze",
   protect,
   authorizeRoles("admin"),
   aiController.analyzeRestaurantReviews
 );
-
-router.put("/stores/:id/review", protect, aiController.addReview);
 
 module.exports = router;

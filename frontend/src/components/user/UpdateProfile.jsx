@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { Link, useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
 import { updateProfile, loadUser } from "../../redux/actions/userActions";
 import { clearErrors, updateReset } from "../../redux/slices/userSlice";
-import { useNavigate } from "react-router-dom";
-import { toast } from "react-toastify";
 
 const UpdateProfileForm = ({ user, loading }) => {
   const [name, setName] = useState(user?.name || "");
@@ -17,12 +17,10 @@ const UpdateProfileForm = ({ user, loading }) => {
 
   const submitHandler = (e) => {
     e.preventDefault();
-
     const formData = new FormData();
     formData.set("name", name);
     formData.set("email", email);
     formData.set("avatar", avatar);
-
     dispatch(updateProfile(formData));
   };
 
@@ -30,82 +28,71 @@ const UpdateProfileForm = ({ user, loading }) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-
     reader.onload = () => {
       if (reader.readyState === 2) {
         setAvatarPreview(reader.result);
         setAvatar(reader.result);
       }
     };
-
     reader.readAsDataURL(file);
   };
 
   return (
-    <form
-      className="shadow-lg"
-      onSubmit={submitHandler}
-      encType="multipart/form-data"
-    >
-      <h1 className="mt-2 mb-5">Update Profile</h1>
+    <form onSubmit={submitHandler} encType="multipart/form-data">
+      <h1 style={{ margin: "0 0 18px", fontFamily: "var(--font-display)", fontSize: "1.65rem" }}>
+        Update Profile
+      </h1>
 
-      <div className="form-group">
+      <div className="oi-field">
         <label htmlFor="name_field">Name</label>
         <input
           type="text"
           id="name_field"
-          className="form-control"
-          name="name"
+          className="oi-input"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          required
         />
       </div>
 
-      <div className="form-group">
+      <div className="oi-field">
         <label htmlFor="email_field">Email</label>
         <input
           type="email"
           id="email_field"
-          className="form-control"
-          name="email"
+          className="oi-input"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+          required
         />
       </div>
 
-      <div className="form-group">
-        <label htmlFor="avatar_upload">Avatar</label>
-
-        <div className="d-flex align-items-center">
-          <div>
-            <figure className="avatar mr-3 item-rtl">
-              <img
-                src={avatarPreview}
-                className="rounded-circle"
-                alt="Avatar Preview"
-              />
-            </figure>
-          </div>
-
-          <div className="custom-file">
-            <input
-              type="file"
-              name="avatar"
-              className="custom-file-input"
-              id="customFile"
-              accept="images/*"
-              onChange={onChange}
-            />
-            <label className="custom-file-label" htmlFor="customFile">
-              Choose Avatar
-            </label>
-          </div>
+      <div className="oi-field">
+        <label htmlFor="customFile">Profile Photo</label>
+        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <img
+            src={avatarPreview}
+            alt="Avatar Preview"
+            style={{ width: "48px", height: "48px", borderRadius: "999px", objectFit: "cover" }}
+          />
+          <input
+            type="file"
+            name="avatar"
+            id="customFile"
+            accept="image/*"
+            onChange={onChange}
+          />
         </div>
       </div>
 
-      <button type="submit" className="btn btn-block py-3" disabled={loading}>
-        UPDATE
-      </button>
+      <div style={{ display: "flex", gap: "10px" }}>
+        <button type="submit" className="oi-btn oi-btn-primary" style={{ flex: 1 }} disabled={loading}>
+          {loading ? "Saving..." : "Save Changes"}
+        </button>
+        <Link to="/users/me" className="oi-btn oi-btn-outline">
+          Cancel
+        </Link>
+      </div>
     </form>
   );
 };
@@ -114,9 +101,7 @@ const UpdateProfile = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
-  const { user, error, isUpdated, loading } = useSelector(
-    (state) => state.user
-  );
+  const { user, error, isUpdated, loading } = useSelector((state) => state.user);
 
   useEffect(() => {
     if (error) {
@@ -125,7 +110,7 @@ const UpdateProfile = () => {
     }
 
     if (isUpdated) {
-      toast.success("User updated successfully");
+      toast.success("Profile updated");
       dispatch(loadUser());
       navigate("/users/me");
       dispatch(updateReset());
@@ -133,14 +118,12 @@ const UpdateProfile = () => {
   }, [dispatch, error, navigate, isUpdated]);
 
   return (
-    <div className="row wrapper">
-      <div className="col-10 col-lg-5 updateprofile">
-        <UpdateProfileForm
-          key={user?._id || "empty"}
-          user={user}
-          loading={loading}
-        />
-      </div>
+    <div className="oi-auth-card">
+      <UpdateProfileForm
+        key={user?._id || "empty"}
+        user={user}
+        loading={loading}
+      />
     </div>
   );
 };

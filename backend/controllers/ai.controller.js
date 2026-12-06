@@ -2,6 +2,7 @@ const catchAsync = require("../middlewares/catchAsyncErrors");
 const aiService = require("../services/ai.service");
 const FoodItem = require("../models/foodItem");
 const Restaurant = require("../models/restaurant");
+const Menu = require("../models/menu");
 const { analyzeReviewsWithAI } = require("../services/aiReviewAnalyzer");
 
 exports.generateFoodAI = catchAsync(async (req, res) => {
@@ -39,8 +40,8 @@ exports.generateAndSaveFoodAI = catchAsync(async (req, res) => {
 
   const aiData = await aiService.generateDishDescription({
     name: food.name,
-    category: food.category || "Veg",
-    spiceLevel: food.spiceLevel || "Medium",
+    category: req.body?.category || food.category || "Chef Special",
+    spiceLevel: req.body?.spiceLevel || food.spiceLevel || "Medium",
     price: food.price,
   });
 
@@ -55,6 +56,135 @@ exports.generateAndSaveFoodAI = catchAsync(async (req, res) => {
     success: true,
     message: "AI metadata generated and saved",
     data: aiData,
+    food,
+  });
+});
+
+/**
+ * Batch enrich up to 6 FoodItems missing AI metadata (Admin Dashboard helper).
+ */
+exports.enrichMissingFoodAI = catchAsync(async (req, res) => {
+  const limit = Math.min(8, Math.max(1, Number(req.body?.limit) || 6));
+
+  const menus = await Menu.find()
+    .populate("restaurant", "name isVeg")
+    .populate("menu.items")
+    .lean();
+
+  const itemCategoryMap = new Map();
+  for (const menuDoc of menus) {
+    if (!menuDoc.restaurant) continue;
+    for (const cat of menuDoc.menu || []) {
+      for (const item of cat.items || []) {
+        if (item?._id && !item.aiDescription) {
+          itemCategoryMap.set(String(item._id), cat.category || "Main Course");
+        }
+      }
+    }
+  }
+
+  const candidates = await FoodItem.find({
+    $or: [{ aiDescription: { $exists: false } }, { aiDescription: "" }],
+  }).limit(limit);
+
+  let enrichedCount = 0;
+  for (const food of candidates) {
+    const category = itemCategoryMap.get(String(food._id)) || "Chef Special";
+    const aiData = await aiService.generateDishDescription({
+      name: food.name,
+      category,
+      spiceLevel: "Medium",
+      price: food.price,
+    });
+    food.aiDescription = aiData.description;
+    food.aiTags = aiData.tags;
+    food.aiAllergens = aiData.allergens;
+    food.aiServes = aiData.serves;
+    food.aiBestFor = aiData.bestFor;
+    await food.save();
+    enrichedCount += 1;
+  }
+
+  const remaining = await FoodItem.countDocuments({
+    $or: [{ aiDescription: { $exists: false } }, { aiDescription: "" }],
+  });
+
+  res.status(200).json({
+    success: true,
+    enrichedCount,
+    remaining,
+  });
+});
+
+/**
+ * Customer-facing AI Craving Concierge across all live menus & restaurants.
+ */
+exports.recommendDishes = catchAsync(async (req, res) => {
+  const { query, maxPrice, vegOnly } = req.body || {};
+
+  const menus = await Menu.find()
+    .populate("restaurant", "name address ratings isVeg reviewSentiment")
+    .populate("menu.items")
+    .lean();
+
+  const catalogEntries = [];
+  const seen = new Set();
+
+  for (const menuDoc of menus) {
+    if (!menuDoc.restaurant) continue;
+    for (const cat of menuDoc.menu || []) {
+      for (const dish of cat.items || []) {
+        if (!dish?._id) continue;
+        const key = `${menuDoc.restaurant._id}:${dish._id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        catalogEntries.push({
+          dish,
+          category: cat.category || "Specials",
+          restaurant: menuDoc.restaurant,
+        });
+      }
+    }
+  }
+
+  const result = await aiService.recommendDishesWithAI({
+    query: query || "",
+    maxPrice: maxPrice !== "" && maxPrice != null ? Number(maxPrice) : null,
+    vegOnly: Boolean(vegOnly),
+    catalogEntries,
+  });
+
+  res.status(200).json({
+    success: true,
+    ...result,
+  });
+});
+
+exports.getRestaurantReviews = catchAsync(async (req, res) => {
+  const { id } = req.params;
+  const restaurant = await Restaurant.findById(id).select(
+    "name ratings numOfReviews reviews reviewSentiment reviewSummaryBullets reviewTopMentions"
+  );
+
+  if (!restaurant) {
+    return res.status(404).json({
+      success: false,
+      message: "Restaurant not found",
+    });
+  }
+
+  const reviews = [...(restaurant.reviews || [])].reverse();
+
+  res.status(200).json({
+    success: true,
+    restaurantName: restaurant.name,
+    ratings: restaurant.ratings,
+    numOfReviews: restaurant.numOfReviews,
+    reviewSentiment: restaurant.reviewSentiment,
+    reviewSummaryBullets: restaurant.reviewSummaryBullets || [],
+    reviewTopMentions: restaurant.reviewTopMentions || [],
+    reviews,
   });
 });
 
@@ -85,7 +215,12 @@ exports.addReview = catchAsync(async (req, res) => {
   const { name, rating, Comment } = req.body;
   const parsedRating = Number(rating);
 
-  if (!Comment?.trim() || !Number.isFinite(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+  if (
+    !Comment?.trim() ||
+    !Number.isFinite(parsedRating) ||
+    parsedRating < 1 ||
+    parsedRating > 5
+  ) {
     return res.status(400).json({
       success: false,
       message: "Please provide a valid rating (1-5) and review comment",
@@ -111,7 +246,8 @@ exports.addReview = catchAsync(async (req, res) => {
     (sum, review) => sum + review.rating,
     0
   );
-  restaurant.ratings = totalRatings / restaurant.reviews.length;
+  restaurant.ratings =
+    Math.round((totalRatings / restaurant.reviews.length) * 10) / 10;
 
   try {
     const aiData = await analyzeReviewsWithAI(restaurant.reviews);
@@ -128,5 +264,6 @@ exports.addReview = catchAsync(async (req, res) => {
     success: true,
     message: "Review Added Successfully",
     restaurant,
+    reviews: [...restaurant.reviews].reverse(),
   });
 });

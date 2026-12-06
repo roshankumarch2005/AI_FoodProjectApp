@@ -1,30 +1,32 @@
-import React, { Fragment, useEffect } from "react";
+import React, { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faIndianRupeeSign } from "@fortawesome/free-solid-svg-icons";
-
+import { ArrowLeft, CheckCircle2, Clock, MapPin, Phone, User } from "lucide-react";
 import Loader from "../layout/Loader";
+import Message from "../Message";
 import { getOrderDetails } from "../../redux/actions/orderActions";
 import { clearErrors } from "../../redux/slices/orderSlice";
+import { getFallbackFoodImage } from "../../utils/imageFallback";
 
+const TIMELINE_STEPS = [
+  "Processing",
+  "Confirmed",
+  "Preparing",
+  "Out for Delivery",
+  "Delivered",
+];
 
 const OrderDetails = () => {
   const dispatch = useDispatch();
   const { id } = useParams();
 
-  //  order state
   const { loading, error, order } = useSelector((state) => state.order);
 
-
-  // fetch data
   useEffect(() => {
     dispatch(getOrderDetails(id));
-    
   }, [dispatch, id]);
 
-  // toast error
   useEffect(() => {
     if (error) {
       toast.error(error, { position: "bottom-right" });
@@ -32,130 +34,208 @@ const OrderDetails = () => {
     }
   }, [error, dispatch]);
 
-  // safe destructuring
+  if (loading || !order) {
+    return <Loader />;
+  }
+
   const {
     _id,
     deliveryInfo = {},
+    deliveryNotes = "",
     orderItems = [],
     paymentInfo = {},
     user = {},
-    finalTotal,
-    orderStatus,
-    
-  } = order || {};
+    restaurant = {},
+    itemsPrice = 0,
+    discountAmount = 0,
+    couponCode = "",
+    deliveryCharge = 0,
+    finalTotal = 0,
+    orderStatus = "Processing",
+    createdAt,
+  } = order;
 
-
-
-  // delivery address
-  const deliveryDetails = deliveryInfo
-    ? `${deliveryInfo.address || ""}, ${deliveryInfo.city || ""}, ${
-        deliveryInfo.postalCode || ""
-      }, ${deliveryInfo.country || ""}`
-    : "";
-
-  // payment status
   const isPaid = paymentInfo?.status === "paid";
+  const isCancelled = orderStatus === "Cancelled";
+  const currentStepIdx = TIMELINE_STEPS.indexOf(orderStatus);
+
+  const deliveryAddress = [
+    deliveryInfo.address,
+    deliveryInfo.city,
+    deliveryInfo.postalCode,
+    deliveryInfo.country,
+  ]
+    .filter((v) => v && v !== "N/A")
+    .join(", ");
 
   return (
-    <>
-      {loading ? (
-        <Loader />
-      ) : (
-        <Fragment>
-          <div className="row d-flex justify-content-between orderdetails">
-            <div className="col-12 col-lg-8 mt-1 order-details">
-              <h1 className="my-5">Order # {_id}</h1>
+    <div>
+      <div style={{ marginBottom: "16px" }}>
+        <Link to="/eats/orders/me/myOrders" className="oi-btn oi-btn-outline oi-btn-sm">
+          <ArrowLeft size={14} /> Back to My Orders
+        </Link>
+      </div>
 
+      <div className="oi-panel" style={{ marginBottom: "20px" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            flexWrap: "wrap",
+            gap: "12px",
+          }}
+        >
+          <div>
+            <h1 style={{ margin: "0 0 6px", fontFamily: "var(--font-display)", fontSize: "1.6rem" }}>
+              Order #{_id?.slice(-8).toUpperCase()}
+            </h1>
+            <p style={{ margin: 0, color: "var(--ink-secondary)", fontSize: "0.88rem" }}>
+              {restaurant?.name || "Restaurant"} · Placed{" "}
+              {createdAt ? new Date(createdAt).toLocaleString() : ""}
+            </p>
+          </div>
 
-              {/* Delivery Info */}
-              <h4 className="mb-4">Delivery Info</h4>
-              <p>
-                <b>Name:</b> {user?.name || "N/A"}
-              </p>
-              <p>
-                <b>Phone:</b> {deliveryInfo?.phoneNo || "N/A"}
-              </p>
-              <p className="mb-4">
-                <b>Address:</b> {deliveryDetails || "N/A"}
-              </p>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <span className={`oi-badge ${isPaid ? "oi-badge-veg" : "oi-badge-nonveg"}`}>
+              {isPaid ? "Paid via Stripe" : "Payment Pending"}
+            </span>
+            <span
+              className={`oi-badge ${
+                orderStatus === "Delivered"
+                  ? "oi-badge-veg"
+                  : isCancelled
+                    ? "oi-badge-nonveg"
+                    : "oi-badge-brand"
+              }`}
+            >
+              {orderStatus}
+            </span>
+          </div>
+        </div>
 
-              <p>
-                <b>Amount:</b>{" "}
-                <FontAwesomeIcon icon={faIndianRupeeSign} size="xs" />
-                {finalTotal || 0}
-              </p>
-
-              <hr />
-
-              {/* Payment */}
-              <h4 className="my-4">
-                Payment :
-                <span className={isPaid ? "greenColor" : "redColor"}>
-                  <b>{isPaid ? " PAID" : " NOT PAID"}</b>
-                </span>
-              </h4>
-
-              {/* Order Status */}
-              <h4 className="my-4">
-                Order Status :
-                <span
-                  className={
-                    orderStatus?.includes("Delivered")
-                      ? "greenColor"
-                      : "redColor"
-                  }
+        {/* Live Stepper */}
+        {isCancelled ? (
+          <Message variant="danger">This order was cancelled.</Message>
+        ) : (
+          <div className="oi-order-stepper" aria-label="Order Status Progress">
+            {TIMELINE_STEPS.map((step, idx) => {
+              const isDone = idx < currentStepIdx || orderStatus === "Delivered";
+              const isCurrent = idx === currentStepIdx && orderStatus !== "Delivered";
+              return (
+                <div
+                  key={step}
+                  className={`oi-step-item ${
+                    isDone ? "done" : isCurrent ? "current" : ""
+                  }`}
                 >
-                  <b>{orderStatus || "Pending"}</b>
-                </span>
-              </h4>
+                  <div style={{ marginBottom: "4px" }}>
+                    {isDone ? <CheckCircle2 size={16} /> : <Clock size={16} />}
+                  </div>
+                  {step}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
-              {/* Order Items */}
-              <h4 className="my-4">Order Items:</h4>
-              <hr />
-
-              <div className="cart-item my-1">
-                {orderItems.length > 0 ? (
-                  orderItems.map((item) => (
-                    <div key={item._id} className="row my-5">
-                      <div className="col-4 col-lg-2">
-                        <img
-                          src={item.image}
-                          alt={item.name}
-                          height="45"
-                          width="65"
-                        />
-                      </div>
-
-                      <div className="col-5 col-lg-5">
-                        <Link to="#">{item.name}</Link>
-                      </div>
-
-                      <div className="col-4 col-lg-2 mt-4 mt-lg-0">
-                        <p>
-                          <FontAwesomeIcon
-                            icon={faIndianRupeeSign}
-                            size="xs"
-                          />
-                          {item.price}
-                        </p>
-                      </div>
-
-                      <div className="col-4 col-lg-3 mt-4 mt-lg-0">
-                        <p>{item.quantity} Item(s)</p>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <p>No items found</p>
-                )}
+      <div className="oi-cart-layout">
+        {/* Items */}
+        <div className="oi-panel">
+          <h3 style={{ margin: "0 0 12px" }}>Ordered Items</h3>
+          {orderItems.map((item) => (
+            <div
+              key={item._id || item.name}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "14px",
+                padding: "12px 0",
+                borderBottom: "1px solid var(--border)",
+              }}
+            >
+              <img
+                src={item.image || getFallbackFoodImage(item.name)}
+                alt={item.name}
+                style={{
+                  width: "56px",
+                  height: "56px",
+                  borderRadius: "10px",
+                  objectFit: "cover",
+                }}
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = getFallbackFoodImage(item.name);
+                }}
+              />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700 }}>{item.name}</div>
+                <div style={{ fontSize: "0.84rem", color: "var(--ink-muted)" }}>
+                  Qty: {item.quantity} × ₹{item.price}
+                </div>
               </div>
+              <strong>₹{(item.price * item.quantity).toFixed(2)}</strong>
+            </div>
+          ))}
+        </div>
 
-              <hr />
+        {/* Delivery & Receipt */}
+        <aside className="oi-panel">
+          <h3 style={{ margin: "0 0 12px" }}>Delivery &amp; Receipt</h3>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "0.88rem", marginBottom: "16px" }}>
+            <div>
+              <User size={14} style={{ verticalAlign: "-2px", marginRight: "6px" }} />
+              <strong>{user?.name || "Customer"}</strong>
+            </div>
+            <div>
+              <Phone size={14} style={{ verticalAlign: "-2px", marginRight: "6px" }} />
+              {deliveryInfo?.phoneNo || "N/A"}
+            </div>
+            <div>
+              <MapPin size={14} style={{ verticalAlign: "-2px", marginRight: "6px" }} />
+              {deliveryAddress || "N/A"}
+            </div>
+            {deliveryNotes && (
+              <div style={{ background: "var(--surface-subtle)", padding: "8px 10px", borderRadius: "8px" }}>
+                <strong>Note:</strong> {deliveryNotes}
+              </div>
+            )}
+          </div>
+
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: "12px", display: "flex", flexDirection: "column", gap: "6px", fontSize: "0.9rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "var(--ink-secondary)" }}>Items Subtotal</span>
+              <span>₹{Number(itemsPrice || finalTotal).toFixed(2)}</span>
+            </div>
+            {discountAmount > 0 && (
+              <div style={{ display: "flex", justifyContent: "space-between", color: "var(--veg)" }}>
+                <span>Discount {couponCode ? `(${couponCode})` : ""}</span>
+                <span>-₹{Number(discountAmount).toFixed(2)}</span>
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span style={{ color: "var(--ink-secondary)" }}>Delivery Charge</span>
+              <span>{deliveryCharge === 0 ? "FREE" : `₹${Number(deliveryCharge).toFixed(2)}`}</span>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                fontWeight: 800,
+                fontSize: "1.05rem",
+                borderTop: "1px solid var(--border)",
+                paddingTop: "8px",
+                marginTop: "4px",
+              }}
+            >
+              <span>Total Paid</span>
+              <span>₹{Number(finalTotal).toFixed(2)}</span>
             </div>
           </div>
-        </Fragment>
-      )}
-    </>
+        </aside>
+      </div>
+    </div>
   );
 };
 

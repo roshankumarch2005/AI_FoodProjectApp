@@ -1,5 +1,14 @@
 const mongoose = require("mongoose");
 
+const ORDER_STATUSES = [
+  "Processing",
+  "Confirmed",
+  "Preparing",
+  "Out for Delivery",
+  "Delivered",
+  "Cancelled",
+];
+
 const orderSchema = mongoose.Schema({
   deliveryInfo: {
     address: {
@@ -22,6 +31,11 @@ const orderSchema = mongoose.Schema({
       type: String,
       required: true,
     },
+  },
+  deliveryNotes: {
+    type: String,
+    default: "",
+    maxlength: 250,
   },
   restaurant: {
     type: mongoose.Schema.Types.ObjectId,
@@ -60,6 +74,7 @@ const orderSchema = mongoose.Schema({
   paymentInfo: {
     id: {
       type: String,
+      index: { sparse: true },
     },
     status: {
       type: String,
@@ -67,6 +82,14 @@ const orderSchema = mongoose.Schema({
   },
   paidAt: {
     type: Date,
+  },
+  couponCode: {
+    type: String,
+    default: "",
+  },
+  discountAmount: {
+    type: Number,
+    default: 0.0,
   },
   itemsPrice: {
     type: Number,
@@ -88,9 +111,16 @@ const orderSchema = mongoose.Schema({
   },
   orderStatus: {
     type: String,
+    enum: ORDER_STATUSES,
     required: true,
     default: "Processing",
   },
+  statusHistory: [
+    {
+      status: { type: String, enum: ORDER_STATUSES },
+      at: { type: Date, default: Date.now },
+    },
+  ],
   deliveredAt: {
     type: Date,
   },
@@ -100,8 +130,12 @@ const orderSchema = mongoose.Schema({
   },
 });
 
-// Verify and decrement stock before saving an order
+// Verify and decrement stock ONLY when creating a new order (not on status updates)
 orderSchema.pre("save", async function (next) {
+  if (!this.isNew) {
+    return next();
+  }
+
   try {
     for (const orderItem of this.orderItems) {
       const foodItem = await mongoose
@@ -121,6 +155,10 @@ orderSchema.pre("save", async function (next) {
       await foodItem.save();
     }
 
+    if (!this.statusHistory || this.statusHistory.length === 0) {
+      this.statusHistory = [{ status: this.orderStatus || "Processing", at: new Date() }];
+    }
+
     next();
   } catch (error) {
     next(error);
@@ -128,3 +166,4 @@ orderSchema.pre("save", async function (next) {
 });
 
 module.exports = mongoose.model("Order", orderSchema);
+module.exports.ORDER_STATUSES = ORDER_STATUSES;

@@ -7,10 +7,21 @@ const {
   deleteCoupon,
   couponValidate,
 } = require("../controllers/couponController");
+const { protect } = require("../controllers/authController");
+const { authorizeRoles } = require("../middlewares/authorizeRoles");
+
 const router = express.Router();
 
-router.route("/").post(createCoupon).get(getCoupon);
-router.route("/:couponId").patch(updateCoupon).delete(deleteCoupon);
-router.route("/validate").post(couponValidate);
+router
+  .route("/")
+  .get(getCoupon)
+  .post(protect, authorizeRoles("admin"), createCoupon);
+
+router
+  .route("/:couponId")
+  .patch(protect, authorizeRoles("admin"), updateCoupon)
+  .delete(protect, authorizeRoles("admin"), deleteCoupon);
+
+router.route("/validate").post(protect, couponValidate);
 
 module.exports = router;

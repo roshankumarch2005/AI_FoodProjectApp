@@ -1,9 +1,9 @@
 const Fooditem = require("../models/foodItem");
+const Menu = require("../models/menu");
 const ErrorHandler = require("../utils/errorHandler");
 const catchAsync = require("../middlewares/catchAsyncErrors");
-const APIFeatures = require("../utils/apiFeatures");
 
-exports.getAllFoodItems = catchAsync(async (req, res, next) => {
+exports.getAllFoodItems = catchAsync(async (req, res) => {
   let restaurantId = {};
   if (req.params.storeId) {
     restaurantId = { restaurant: req.params.storeId };
@@ -17,9 +17,7 @@ exports.getAllFoodItems = catchAsync(async (req, res, next) => {
   });
 });
 
-// /v1/eats/stores/{store_id}/menus
-exports.createFoodItem = catchAsync(async (req, res, next) => {
-  // handle optional imageUrl input by converting to images array
+exports.createFoodItem = catchAsync(async (req, res) => {
   const body = { ...req.body };
   if (body.imageUrl) {
     body.images = [
@@ -29,6 +27,15 @@ exports.createFoodItem = catchAsync(async (req, res, next) => {
       },
     ];
     delete body.imageUrl;
+  }
+
+  if (!Array.isArray(body.images) || body.images.length === 0) {
+    body.images = [
+      {
+        public_id: "default",
+        url: "/images/images.png",
+      },
+    ];
   }
 
   const fooditem = await Fooditem.create(body);
@@ -41,8 +48,9 @@ exports.createFoodItem = catchAsync(async (req, res, next) => {
 exports.getFoodItem = catchAsync(async (req, res, next) => {
   const foodItem = await Fooditem.findById(req.params.foodId);
 
-  if (!foodItem)
+  if (!foodItem) {
     return next(new ErrorHandler("No foodItem found with that ID", 404));
+  }
 
   res.status(200).json({
     status: "success",
@@ -57,11 +65,12 @@ exports.updateFoodItem = catchAsync(async (req, res, next) => {
     {
       new: true,
       runValidators: true,
-    },
+    }
   );
 
-  if (!foodItem)
+  if (!foodItem) {
     return next(new ErrorHandler("No document found with that ID", 404));
+  }
 
   res.status(200).json({
     status: "success",
@@ -72,8 +81,15 @@ exports.updateFoodItem = catchAsync(async (req, res, next) => {
 exports.deleteFoodItem = catchAsync(async (req, res, next) => {
   const foodItem = await Fooditem.findByIdAndDelete(req.params.foodId);
 
-  if (!foodItem)
+  if (!foodItem) {
     return next(new ErrorHandler("No document found with that ID", 404));
+  }
+
+  // Pull deleted item reference out of any Menu category arrays
+  await Menu.updateMany(
+    { "menu.items": foodItem._id },
+    { $pull: { "menu.$[].items": foodItem._id } }
+  );
 
   res.status(204).json({
     status: "success",

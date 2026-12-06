@@ -1,27 +1,21 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
-import DataTableModule from "react-data-table-component";
-
-const DataTable = DataTableModule.default || DataTableModule;
-
+import { ArrowRight, PackageCheck, Tag } from "lucide-react";
 import Loader from "../layout/Loader";
-
-import { getRestaurants } from "../../redux/actions/restaurantAction";
+import Message from "../Message";
 import { myOrders } from "../../redux/actions/orderActions";
 import { clearErrors } from "../../redux/slices/orderSlice";
 
-import "./ListOrders.css";
-
 const ListOrders = () => {
   const dispatch = useDispatch();
+  const [filter, setFilter] = useState("ALL");
 
-  const { loading, error, orders } = useSelector((state) => state.order);
+  const { loading, error, orders = [] } = useSelector((state) => state.order);
 
   useEffect(() => {
     dispatch(myOrders());
-    dispatch(getRestaurants());
   }, [dispatch]);
 
   useEffect(() => {
@@ -31,99 +25,131 @@ const ListOrders = () => {
     }
   }, [error, dispatch]);
 
-  // Columns
-  const columns = [
-    {
-      name: "Restaurant",
-      selector: (row) => row.restaurant,
-      sortable: true,
-    },
-    {
-      name: "Items",
-      selector: (row) => row.items,
-      sortable: true,
-    },
-    {
-      name: "Amount",
-      selector: (row) => row.amount,
-      sortable: true,
-    },
-    {
-      name: "Status",
-      cell: (row) => (
-        <span
-          className={
-            row.status.includes("Delivered")
-              ? "status-delivered"
-              : "status-pending"
-          }
-        >
-          {row.status}
-        </span>
-      ),
-      sortable: true,
-    },
-    {
-      name: "Date",
-      selector: (row) => row.date,
-      sortable: true,
-    },
-    {
-      name: "Action",
-      cell: (row) => (
-        <Link to={`/eats/orders/${row.id}`} className="btn btn-primary btn-sm">
-          View
-        </Link>
-      ),
-    },
-  ];
-
-  // Data
-  const data =
-    orders?.map((order) => ({
-      id: order._id,
-      restaurant: order.restaurant?.name || "Unknown",
-      items: order.orderItems.length,
-      amount: `₹${order.finalTotal}`,
-      status: order.orderStatus,
-      date: new Date(order.createdAt).toLocaleDateString(),
-    })) || [];
+  const filtered = orders.filter((order) => {
+    if (filter === "ACTIVE") {
+      return order.orderStatus !== "Delivered" && order.orderStatus !== "Cancelled";
+    }
+    if (filter === "DELIVERED") {
+      return order.orderStatus === "Delivered";
+    }
+    return true;
+  });
 
   return (
-    <div className="list-orders-container">
-      <h1 className="orders-title">My Orders</h1>
+    <div>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "12px",
+          flexWrap: "wrap",
+          marginBottom: "20px",
+        }}
+      >
+        <div>
+          <h1 style={{ margin: "0 0 4px", fontFamily: "var(--font-display)", fontSize: "1.8rem" }}>
+            My Orders
+          </h1>
+          <p style={{ margin: 0, color: "var(--ink-secondary)", fontSize: "0.9rem" }}>
+            Track active deliveries and review past receipts
+          </p>
+        </div>
+
+        <div className="oi-tabs" style={{ marginBottom: 0 }}>
+          {["ALL", "ACTIVE", "DELIVERED"].map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              className={`oi-tab ${filter === tab ? "active" : ""}`}
+              onClick={() => setFilter(tab)}
+            >
+              {tab === "ALL" ? `All (${orders.length})` : tab === "ACTIVE" ? "In Progress" : "Delivered"}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {loading ? (
         <Loader />
+      ) : filtered.length === 0 ? (
+        <div className="oi-panel" style={{ textAlign: "center", padding: "44px 20px" }}>
+          <PackageCheck size={38} color="var(--brand)" style={{ marginBottom: "10px" }} />
+          <h3 style={{ margin: "0 0 6px" }}>No orders found</h3>
+          <Message variant="info">
+            Once you place an order, you can track kitchen prep and delivery right here.
+          </Message>
+          <Link to="/" className="oi-btn oi-btn-primary">
+            Explore Restaurants
+          </Link>
+        </div>
       ) : (
-        <DataTable
-          columns={columns}
-          data={data}
-          pagination
-          highlightOnHover
-          striped
-          responsive
-          customStyles={customStyles}
-        />
+        <div className="oi-panel" style={{ padding: 0, overflow: "hidden" }}>
+          <div className="oi-table-wrap">
+            <table className="oi-table">
+              <thead>
+                <tr>
+                  <th>Restaurant</th>
+                  <th>Items</th>
+                  <th>Total Paid</th>
+                  <th>Status</th>
+                  <th>Date</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((order) => (
+                  <tr key={order._id}>
+                    <td>
+                      <div style={{ fontWeight: 700 }}>
+                        {order.restaurant?.name || "OrderIt Kitchen"}
+                      </div>
+                      <div style={{ fontSize: "0.75rem", color: "var(--ink-muted)" }}>
+                        #{order._id.slice(-8).toUpperCase()}
+                      </div>
+                    </td>
+                    <td>{order.orderItems?.length || 0} item(s)</td>
+                    <td>
+                      <strong>₹{Number(order.finalTotal || 0).toFixed(2)}</strong>
+                      {order.couponCode && (
+                        <div>
+                          <span className="oi-badge oi-badge-veg" style={{ marginTop: "4px" }}>
+                            <Tag size={10} /> {order.couponCode}
+                          </span>
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <span
+                        className={`oi-badge ${
+                          order.orderStatus === "Delivered"
+                            ? "oi-badge-veg"
+                            : order.orderStatus === "Cancelled"
+                              ? "oi-badge-nonveg"
+                              : "oi-badge-brand"
+                        }`}
+                      >
+                        {order.orderStatus}
+                      </span>
+                    </td>
+                    <td>{new Date(order.createdAt).toLocaleDateString()}</td>
+                    <td style={{ textAlign: "right" }}>
+                      <Link
+                        to={`/eats/orders/${order._id}`}
+                        className="oi-btn oi-btn-outline oi-btn-sm"
+                      >
+                        Track <ArrowRight size={13} />
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
     </div>
   );
-};
-
-// ✅ Custom styling
-const customStyles = {
-  headCells: {
-    style: {
-      fontWeight: "bold",
-      fontSize: "16px",
-      backgroundColor: "#f8f9fa",
-    },
-  },
-  rows: {
-    style: {
-      fontSize: "14px",
-    },
-  },
 };
 
 export default ListOrders;

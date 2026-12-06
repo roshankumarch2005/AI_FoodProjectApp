@@ -1,5 +1,3 @@
-//Dispatch => Call API =>Update state based on success or failure
-
 import api from "../../utils/api";
 import { clearCart } from "../slices/cartSlice";
 import { fetchCartItems } from "./cartActions";
@@ -15,8 +13,6 @@ import {
   updateFail,
 } from "../slices/userSlice";
 
-// LOGIN
-
 export const login = (email, password) => async (dispatch) => {
   try {
     dispatch(loginRequest());
@@ -30,15 +26,13 @@ export const login = (email, password) => async (dispatch) => {
     dispatch(loginSuccess(data.data.user));
     dispatch(fetchCartItems());
   } catch (error) {
-    dispatch(loginFail(error.response?.data?.message || "Login Failed"));
+    dispatch(loginFail(error.response?.data?.message || "Login failed"));
   }
 };
 
-//Register
 export const register = (userData) => async (dispatch) => {
   try {
     dispatch(loginRequest());
-
     const { data } = await api.post("/v1/users/signup", userData, {
       headers: { "Content-Type": "application/json" },
     });
@@ -47,43 +41,42 @@ export const register = (userData) => async (dispatch) => {
     }
     dispatch(loginSuccess(data.data.user));
   } catch (error) {
-    dispatch(loginFail(error.response?.data?.message));
+    dispatch(loginFail(error.response?.data?.message || "Registration failed"));
   }
 };
 
-//load user
 export const loadUser = () => async (dispatch) => {
+  const token = localStorage.getItem("token");
+  if (!token) {
+    dispatch(loadUserFail(null));
+    return;
+  }
+
   try {
     dispatch(loginRequest());
-
     const { data } = await api.get("/v1/users/me");
-
     dispatch(loginSuccess(data.user));
     dispatch(fetchCartItems());
   } catch (error) {
     if (error.response?.status === 401) {
       localStorage.removeItem("token");
     }
-    dispatch(loadUserFail(error.response?.data?.message));
+    dispatch(loadUserFail(null));
   }
 };
-
-//update profile
 
 export const updateProfile = (userData) => async (dispatch) => {
   try {
     dispatch(updateRequest());
-
     const { data } = await api.put("/v1/users/me/update", userData, {
       headers: { "Content-Type": "multipart/form-data" },
     });
     dispatch(updateSuccess(data.success));
   } catch (error) {
-    dispatch(updateFail(error.response?.data?.message));
+    dispatch(updateFail(error.response?.data?.message || "Update failed"));
   }
 };
 
-//logout
 export const logout = () => async (dispatch) => {
   try {
     await api.get("/v1/users/logout");

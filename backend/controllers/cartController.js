@@ -3,8 +3,8 @@ const FoodItem = require("../models/foodItem");
 const Restaurant = require("../models/restaurant");
 
 const POPULATE_CART_OPTIONS = [
-  { path: "items.foodItem", select: "name price images stock" },
-  { path: "restaurant", select: "name" },
+  { path: "items.foodItem", select: "name price images stock description" },
+  { path: "restaurant", select: "name address isVeg" },
 ];
 
 async function fetchPopulatedCart(userId) {
@@ -18,12 +18,20 @@ async function addItemToCart(req, res) {
 
   try {
     if (!foodItemId || !restaurantId || !Number.isFinite(parsedQty) || parsedQty < 1) {
-      return res.status(400).json({ message: "Valid foodItemId, restaurantId, and quantity are required" });
+      return res.status(400).json({
+        message: "Valid foodItemId, restaurantId, and quantity are required",
+      });
     }
 
     const foodItem = await FoodItem.findById(foodItemId);
     if (!foodItem) {
       return res.status(404).json({ message: "Food item not found" });
+    }
+
+    if (foodItem.stock < parsedQty) {
+      return res.status(400).json({
+        message: `Only ${foodItem.stock} left in stock for '${foodItem.name}'`,
+      });
     }
 
     const restaurant = await Restaurant.findById(restaurantId);
@@ -46,7 +54,13 @@ async function addItemToCart(req, res) {
           (item) => item.foodItem.toString() === foodItemId.toString()
         );
         if (itemIndex > -1) {
-          cart.items[itemIndex].quantity += parsedQty;
+          const nextQty = cart.items[itemIndex].quantity + parsedQty;
+          if (foodItem.stock < nextQty) {
+            return res.status(400).json({
+              message: `Exceeded stock limit (${foodItem.stock} available)`,
+            });
+          }
+          cart.items[itemIndex].quantity = nextQty;
         } else {
           cart.items.push({ foodItem: foodItemId, quantity: parsedQty });
         }
@@ -75,7 +89,19 @@ async function updateCartItemQuantity(req, res) {
 
   try {
     if (!foodItemId || !Number.isFinite(parsedQty) || parsedQty < 1) {
-      return res.status(400).json({ message: "Valid foodItemId and quantity are required" });
+      return res.status(400).json({
+        message: "Valid foodItemId and quantity are required",
+      });
+    }
+
+    const foodItem = await FoodItem.findById(foodItemId);
+    if (!foodItem) {
+      return res.status(404).json({ message: "Food item not found" });
+    }
+    if (foodItem.stock < parsedQty) {
+      return res.status(400).json({
+        message: `Exceeded stock limit (${foodItem.stock} available)`,
+      });
     }
 
     const cart = await Cart.findOne({ user: userId });
@@ -124,7 +150,10 @@ async function deleteCartItem(req, res) {
 
     if (cart.items.length === 0) {
       await Cart.deleteOne({ _id: cart._id });
-      return res.status(200).json({ message: "Cart deleted" });
+      return res.status(200).json({
+        message: "Cart deleted",
+        cart: { items: [], restaurant: {} },
+      });
     }
 
     await cart.save();
@@ -142,7 +171,10 @@ async function getCartItem(req, res) {
     const cart = await fetchPopulatedCart(userId);
 
     if (!cart) {
-      return res.status(404).json({ message: "No cart found" });
+      return res.status(200).json({
+        status: "success",
+        data: { items: [], restaurant: {} },
+      });
     }
 
     return res.status(200).json({ status: "success", data: cart });
