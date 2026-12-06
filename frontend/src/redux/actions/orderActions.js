@@ -36,13 +36,13 @@ export const createOrder = (session_id) => async (dispatch) => {
 };
 
 export const payment =
-  ({ couponCode = "", deliveryNotes = "" } = {}) =>
+  ({ items = [], couponCode = "", deliveryNotes = "" } = {}) =>
   async (dispatch) => {
     try {
       dispatch(paymentRequest());
       const { data } = await api.post(
         "/v1/payment/process",
-        { couponCode, deliveryNotes },
+        { items, couponCode, deliveryNotes },
         { headers: { "Content-Type": "application/json" } }
       );
 

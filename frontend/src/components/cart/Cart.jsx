@@ -132,8 +132,23 @@ const Cart = () => {
   };
 
   const checkoutHandler = () => {
+    const compatItems = validItems.map((item) => {
+      const firstUrl = item.foodItem?.images?.[0]?.url || "";
+      const hasHttpImg = /^https?:\/\//i.test(firstUrl);
+      return {
+        ...item,
+        foodItem: {
+          ...item.foodItem,
+          images: hasHttpImg
+            ? item.foodItem.images
+            : [{ url: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400" }],
+        },
+      };
+    });
+
     dispatch(
       payment({
+        items: compatItems,
         couponCode: appliedCoupon?.couponName || "",
         deliveryNotes,
       })

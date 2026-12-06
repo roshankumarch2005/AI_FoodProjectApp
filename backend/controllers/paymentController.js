@@ -24,6 +24,30 @@ function isHttpUrl(url) {
   return typeof url === "string" && /^https?:\/\//i.test(url);
 }
 
+function resolveFrontendUrl(req) {
+  const configured = (process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((v) => v.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+
+  const allowList = new Set([
+    "http://localhost:5173",
+    "https://ai-food-project-app-smoky.vercel.app",
+    ...configured,
+  ]);
+
+  const requestOrigin = (req.headers.origin || "").trim().replace(/\/$/, "");
+  if (requestOrigin && allowList.has(requestOrigin)) {
+    return requestOrigin;
+  }
+
+  return (
+    configured.find((u) => u.startsWith("https://")) ||
+    configured[0] ||
+    "http://localhost:5173"
+  );
+}
+
 exports.processPayment = catchAsyncErrors(async (req, res, next) => {
   // Always calculate prices from server-side Cart + FoodItem documents in MongoDB
   const cart = await Cart.findOne({ user: req.user._id }).populate({
@@ -110,8 +134,7 @@ exports.processPayment = catchAsyncErrors(async (req, res, next) => {
   }
 
   const deliveryNotes = String(req.body?.deliveryNotes || "").trim().slice(0, 250);
-  const frontendUrl =
-    process.env.FRONTEND_URL?.split(",")[0]?.trim() || "http://localhost:5173";
+  const frontendUrl = resolveFrontendUrl(req);
 
   const session = await getStripe().checkout.sessions.create({
     customer_email: req.user.email,
