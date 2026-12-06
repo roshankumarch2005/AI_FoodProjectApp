@@ -1,42 +1,41 @@
-# OrderIt — AI Food Discovery & Restaurant Commerce Platform
+# OrderIt | Food Discovery, Feast Optimization & Delivery Platform
 
-Full-stack food ordering, discovery, and operations platform built with MERN, Redux Toolkit, Stripe Checkout, Cloudinary, and Groq AI (`llama-3.1-8b-instant`).
+Full-stack food commerce and discovery application built with React, Redux Toolkit, Node.js/Express, MongoDB (`2dsphere` GeoJSON), Stripe Checkout, Cloudinary, Leaflet Maps, Server-Sent Events (SSE), and Groq (`llama-3.1-8b-instant`).
 
 ## Live Deployment
 
 - **Frontend (Vercel):** [https://ai-food-project-app-smoky.vercel.app/](https://ai-food-project-app-smoky.vercel.app/)
 - **Backend (Render):** [https://ai-food-backend-mzbk.onrender.com/](https://ai-food-backend-mzbk.onrender.com/)
+- **API Docs (OpenAPI 3.0):** `/api/docs` (JSON spec at `/api/docs/openapi.json`)
 
-## Core Capabilities
+## Architecture & Signature Features
 
-- **Customer AI Craving Concierge (`POST /api/v1/ai/recommend`):** Parses natural-language cravings (dietary preference, spice level, allergen exclusions, price ceiling, meal timing) via Groq JSON mode with deterministic fallback scoring across live menus and restaurants.
-- **Live Customer Reviews & AI Sentiment (`GET/PUT /api/v1/ai/stores/:id/review(s)`):** Verified review feed and interactive submission that refreshes restaurant sentiment, summary takeaways, and top customer mentions.
-- **AI Dish Metadata & Catalog Enrichment (`Fooditem.jsx`, `AdminDashboard.jsx`):** Customer-visible dietary tags, allergen warnings, serving sizes, and best meal timings on menu cards plus one-click admin AI generation and batch enrichment.
-- **Hardened Stripe Checkout & Promo Coupons (`paymentController.js`, `couponController.js`):** Server-authoritative cart pricing from MongoDB, stock validation, conditional free delivery (`₹499+`), admin-protected coupon management, promo validation with dynamic Stripe Coupons, and idempotent order creation (`PaymentIntent` dedupe + `isNew` stock guard).
-- **Security & Access Control:** JWT authentication with Bearer/cookie support, role-based authorization (`admin` vs `user`), order ownership enforcement (`getSingleOrder`), security headers, and per-IP rate limiting on auth and AI endpoints.
-- **Operations Console (`/admin`):** Lazy-loaded admin dashboard for live order status progression (`Processing → Confirmed → Preparing → Out for Delivery → Delivered`), restaurant management, AI dish/review studio, and coupon management.
+- **Combinatorial Group Feast Optimizer (`POST /api/v1/ai/feast-plan`, `POST /api/v1/eats/cart/add-bundle`):** Solves balanced multi-course combos (Starter, Main, Side, Dessert) per single restaurant for `1–6` guests within a net rupee budget, accounting for dietary rules, allergen exclusions, active promo coupons (`WELCOME20`, `FEAST25`, `SNACK15`), and the `₹499` free-delivery threshold, with one-click atomic cart loading.
+- **Geospatial Discovery & Interactive Map (`geo.js`, `RestaurantMap.jsx`):** Normalizes GeoJSON `[lng, lat]` coordinates, calculates live Haversine distance (`km`) and estimated delivery ETA per neighborhood hub or browser GPS, supports nearest/fastest sorting, and plots interactive restaurant pins via Leaflet + OpenStreetMap.
+- **Real-Time Order Tracking via Server-Sent Events (`GET /api/v1/eats/orders/:id/stream`):** Push-based SSE stream with JWT authentication, owner/admin authorization, keepalive heartbeats, per-stage `statusHistory` timestamps, and an interactive kitchen progression demo control.
+- **Slide-Out Cart Drawer & Complementary Pairings (`GET /api/v1/eats/stores/:storeId/menus/pairings`):** Instant cart drawer with live stock-checked quantity steppers, free-delivery meter, and smart course-complement upsells based on items already in your cart.
+- **Natural-Language Dish Finder & Live Review Highlights (`POST /api/v1/ai/recommend`, `PUT /api/v1/ai/stores/:id/review`):** Extracts structured craving constraints (`maxPrice`, dietary, excluded allergens, spice, meal timing) via Groq JSON mode with deterministic fallback scoring, plus verified customer review publishing and AI sentiment/bullet extraction.
+- **Hardened Stripe Checkout & Admin Operations Console (`/admin`):** Server-authoritative MongoDB cart pricing, dynamic Stripe Coupon discounts, idempotent `PaymentIntent` order creation, `this.isNew` stock decrement guard, IDOR protection, per-IP rate limiting, and runtime API telemetry (`/api/v1/eats/orders/admin/telemetry`).
 
 ## Environment Setup
-
-Copy the example templates before running locally:
 
 ```bash
 cp backend/config/config.env.example backend/config/config.env
 cp frontend/.env.example frontend/.env
 ```
 
-See [config.env.example](backend/config/config.env.example) and [frontend/.env.example](frontend/.env.example) for required variables (`DB_LOCAL_URI`, `JWT_SECRET`, `STRIPE_*`, `CLOUDINARY_*`, `GROQ_API_KEY`, `EMAIL_*`, `VITE_API_URL`).
+See [config.env.example](backend/config/config.env.example) and [frontend/.env.example](frontend/.env.example) for required environment keys.
 
-## Local Development & Tests
+## Local Development & Automated Tests
 
 ```bash
-# 1. Start backend & run automated tests
+# Backend tests & server
 cd backend
 npm install
 npm test
 npm run dev
 
-# 2. Start frontend
+# Frontend lint, production build & dev server
 cd ../frontend
 npm install
 npm run lint

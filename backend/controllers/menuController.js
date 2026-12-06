@@ -1,6 +1,7 @@
 const Menu = require("../models/menu");
 const ErrorHandler = require("../utils/errorHandler");
 const catchAsync = require("../middlewares/catchAsyncErrors");
+const { classifyCourse } = require("../services/feastPlanner.service");
 
 // GET ALL MENUS
 exports.getAllMenus = catchAsync(async (req, res) => {
@@ -121,4 +122,68 @@ exports.addItemToMenu = catchAsync(async (req, res, next) => {
     status: "success",
     data: menu,
   });
+});
+
+/**
+ * Suggest complementary items from the same store based on courses currently in cart.
+ */
+exports.getPairings = catchAsync(async (req, res) => {
+  const storeId = req.params.storeId;
+  const excludeIds = new Set(
+    String(req.query.cartFoodIds || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+
+  const menuDoc = await Menu.findOne({ restaurant: storeId })
+    .populate("menu.items")
+    .lean();
+
+  if (!menuDoc) {
+    return res.status(200).json({ status: "success", pairings: [] });
+  }
+
+  const presentCourses = new Set();
+  const candidates = [];
+
+  for (const cat of menuDoc.menu || []) {
+    for (const item of cat.items || []) {
+      if (!item?._id) continue;
+      const course = classifyCourse(cat.category, item.name);
+      if (excludeIds.has(String(item._id))) {
+        presentCourses.add(course);
+      } else if (item.stock > 0) {
+        candidates.push({ item, category: cat.category, course });
+      }
+    }
+  }
+
+  // Prefer courses not yet represented in the cart (sides/breads -> desserts -> starters)
+  const priorityOrder = ["side", "dessert", "starter", "main"].filter(
+    (c) => !presentCourses.has(c)
+  );
+
+  candidates.sort((a, b) => {
+    const aIdx = priorityOrder.indexOf(a.course);
+    const bIdx = priorityOrder.indexOf(b.course);
+    const aScore = aIdx === -1 ? 99 : aIdx;
+    const bScore = bIdx === -1 ? 99 : bIdx;
+    return aScore - bScore || a.item.price - b.item.price;
+  });
+
+  const reasonForCourse = (course) => {
+    if (course === "side") return "Pairs great with mains";
+    if (course === "dessert") return "Sweet finish";
+    if (course === "starter") return "Popular starter";
+    return "Kitchen favorite";
+  };
+
+  const pairings = candidates.slice(0, 4).map((c) => ({
+    ...c.item,
+    category: c.category,
+    pairingReason: reasonForCourse(c.course),
+  }));
+
+  res.status(200).json({ status: "success", pairings });
 });

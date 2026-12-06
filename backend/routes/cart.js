@@ -4,6 +4,7 @@ const authController = require("../controllers/authController");
 const cartController = require("../controllers/cartController");
 
 router.post("/add-to-cart", authController.protect, cartController.addItemToCart);
+router.post("/add-bundle", authController.protect, cartController.addBundleToCart);
 router.post(
   "/update-cart-item",
   authController.protect,

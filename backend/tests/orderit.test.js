@@ -21,6 +21,12 @@ const {
   extractIntentFallback,
   scoreCatalogDishes,
 } = require("../services/ai.service");
+const {
+  extractLatLng,
+  haversineDistanceKm,
+  estimateDeliveryMinutes,
+} = require("../utils/geo");
+const { buildFeastPlans } = require("../services/feastPlanner.service");
 
 function request(server, method, path, { headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
@@ -195,6 +201,14 @@ test("HTTP security: coupon RBAC, order IDOR protection, and AI recommend route"
 
   t.mock.method(Order, "findById", () => ({
     populate() { return this; },
+    select() {
+      return Promise.resolve({
+        _id: "64b100000000000000000010",
+        user: userAId,
+        orderStatus: "Processing",
+        statusHistory: [],
+      });
+    },
     exec: async () => ({
       _id: "64b100000000000000000010",
       user: { _id: userAId, name: "User A", email: "a@example.com" },
@@ -292,4 +306,108 @@ test("HTTP security: coupon RBAC, order IDOR protection, and AI recommend route"
   assert.equal(aiRecRes.status, 200);
   assert.equal(aiRecRes.body.success, true);
   assert.ok(Array.isArray(aiRecRes.body.recommendations));
+
+  // 6. OpenAPI docs, SSE auth/IDOR guard, and admin telemetry RBAC
+  const specRes = await request(server, "GET", "/api/docs/openapi.json");
+  assert.equal(specRes.status, 200);
+  assert.equal(specRes.body.openapi, "3.0.3");
+  assert.ok(specRes.body.paths["/ai/feast-plan"]);
+
+  const streamNoAuth = await request(server, "GET", "/api/v1/eats/orders/64b100000000000000000010/stream");
+  assert.equal(streamNoAuth.status, 401);
+
+  const streamIdor = await request(
+    server,
+    "GET",
+    `/api/v1/eats/orders/64b100000000000000000010/stream?token=${userBToken}`
+  );
+  assert.equal(streamIdor.status, 403);
+
+  const userTelemetry = await request(server, "GET", "/api/v1/eats/orders/admin/telemetry", {
+    headers: { Authorization: `Bearer ${userAToken}` },
+  });
+  assert.equal(userTelemetry.status, 403);
+
+  const adminTelemetry = await request(server, "GET", "/api/v1/eats/orders/admin/telemetry", {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(adminTelemetry.status, 200);
+  assert.ok(adminTelemetry.body.telemetry.totalRequests >= 1);
+});
+
+test("geo & feastPlanner: coordinate normalization, Haversine ETA, and multi-course combo optimizer", () => {
+  // Handles both GeoJSON [lng, lat] and swapped [lat, lng] in India
+  assert.deepEqual(extractLatLng([77.6066, 12.9738]), { lat: 12.9738, lng: 77.6066 });
+  assert.deepEqual(extractLatLng([12.9753, 77.5847]), { lat: 12.9753, lng: 77.5847 });
+
+  const distKm = haversineDistanceKm(12.9756, 77.6066, 12.9358, 77.615);
+  assert.ok(distKm > 4 && distKm < 5);
+  assert.ok(estimateDeliveryMinutes(distKm) >= 24);
+
+  const activeCoupons = [
+    {
+      couponName: "FEAST25",
+      minAmount: 499,
+      discount: 25,
+      maxDiscount: 200,
+      expire: new Date(Date.now() + 86400000),
+    },
+  ];
+
+  const menuCatalogs = [
+    {
+      restaurant: { _id: "r1", name: "Spice Leaf", isVeg: true, ratings: 4.4 },
+      categories: [
+        {
+          category: "Starter",
+          items: [
+            { _id: "f1", name: "Paneer Tikka", price: 180, stock: 10, description: "Veg starter", aiAllergens: ["Dairy"] },
+          ],
+        },
+        {
+          category: "Main Course",
+          items: [
+            { _id: "f2", name: "Veg Dum Biryani", price: 240, stock: 10, description: "Veg main", aiAllergens: [] },
+          ],
+        },
+        {
+          category: "Bread",
+          items: [
+            { _id: "f3", name: "Butter Naan", price: 60, stock: 20, description: "Veg bread", aiAllergens: ["Gluten", "Dairy"] },
+          ],
+        },
+        {
+          category: "Dessert",
+          items: [
+            { _id: "f4", name: "Gulab Jamun", price: 90, stock: 10, description: "Sweet dessert", aiAllergens: ["Dairy"] },
+          ],
+        },
+      ],
+    },
+  ];
+
+  // With subtotal >= 499, FEAST25 + Free Delivery should bring netTotal well below ₹500
+  const plans = buildFeastPlans({
+    menuCatalogs,
+    coupons: activeCoupons,
+    peopleCount: 3,
+    budgetInr: 500,
+    diet: "veg",
+    excludedAllergens: [],
+  });
+  assert.equal(plans.length, 1);
+  assert.ok(plans[0].netTotal <= 500);
+  assert.ok(plans[0].coursesCount >= 3);
+  assert.equal(plans[0].bestCoupon?.couponName, "FEAST25");
+
+  // Excluding Dairy should filter out paneer/naan/gulab jamun cleanly
+  const dairyFreePlans = buildFeastPlans({
+    menuCatalogs,
+    coupons: activeCoupons,
+    peopleCount: 2,
+    budgetInr: 500,
+    diet: "veg",
+    excludedAllergens: ["Dairy"],
+  });
+  assert.equal(dairyFreePlans.length, 0);
 });

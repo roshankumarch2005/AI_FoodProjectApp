@@ -10,6 +10,8 @@ import {
   Trash2,
   Leaf,
   Utensils,
+  Clock,
+  Navigation,
 } from "lucide-react";
 import { deleteRestaurant } from "../redux/actions/restaurantAction";
 import { getFallbackFoodImage } from "../utils/imageFallback";
@@ -81,6 +83,23 @@ const Restaurant = ({ restaurant }) => {
           >
             {restaurant.numOfReviews || 0} reviews
           </span>
+        </div>
+
+        {/* Live Geo Distance, ETA & Starting Price */}
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", fontSize: "0.78rem", color: "var(--ink-secondary)", fontWeight: 600 }}>
+          {restaurant.etaMinutes != null && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              <Clock size={12} color="var(--brand)" /> {restaurant.etaMinutes} min
+            </span>
+          )}
+          {restaurant.distanceKm != null && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              <Navigation size={11} /> {restaurant.distanceKm} km
+            </span>
+          )}
+          {restaurant.startingPrice != null && (
+            <span>· From ₹{restaurant.startingPrice}</span>
+          )}
         </div>
 
         <p className="oi-rest-address">

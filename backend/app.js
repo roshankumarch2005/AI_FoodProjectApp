@@ -5,8 +5,10 @@ const fileUpload = require("express-fileupload");
 const cors = require("cors");
 
 const aiRoutes = require("./routes/ai.routes");
+const docsRoutes = require("./routes/docs.routes");
 const errorMiddleware = require("./middlewares/errors");
 const { createRateLimiter } = require("./middlewares/rateLimiter");
+const { telemetryMiddleware } = require("./middlewares/telemetry");
 
 const app = express();
 app.disable("x-powered-by");
@@ -44,6 +46,7 @@ app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 app.use(cookieParser());
 app.use(fileUpload());
+app.use(telemetryMiddleware);
 
 const authLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -76,6 +79,7 @@ app.use("/api/v1", payment);
 app.use("/api/v1/coupon", coupon);
 app.use("/api/v1/eats/cart", cart);
 app.use("/api/v1/ai", aiLimiter, aiRoutes);
+app.use("/api/docs", docsRoutes);
 
 app.set("view engine", "pug");
 app.set("views", path.join(__dirname, "view"));

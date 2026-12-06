@@ -183,8 +183,61 @@ async function getCartItem(req, res) {
   }
 }
 
+/**
+ * Atomically load a curated Feast Planner bundle from a single restaurant into cart.
+ */
+async function addBundleToCart(req, res) {
+  const userId = req.user._id;
+  const { restaurantId, items } = req.body || {};
+
+  try {
+    if (!restaurantId || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({
+        message: "restaurantId and non-empty items array are required",
+      });
+    }
+
+    const restaurant = await Restaurant.findById(restaurantId);
+    if (!restaurant) {
+      return res.status(404).json({ message: "Restaurant not found" });
+    }
+
+    const validatedItems = [];
+    for (const entry of items) {
+      const qty = Math.max(1, Number(entry.quantity) || 1);
+      const food = await FoodItem.findById(entry.foodItemId);
+      if (!food) {
+        return res.status(404).json({ message: "One of the combo dishes no longer exists" });
+      }
+      if (food.stock < qty) {
+        return res.status(400).json({
+          message: `Insufficient stock for '${food.name}' (${food.stock} available)`,
+        });
+      }
+      validatedItems.push({ foodItem: food._id, quantity: qty });
+    }
+
+    await Cart.deleteMany({ user: userId });
+    const cart = new Cart({
+      user: userId,
+      restaurant: restaurantId,
+      items: validatedItems,
+    });
+    await cart.save();
+
+    const populated = await fetchPopulatedCart(userId);
+    res.status(200).json({
+      message: "Feast combo loaded into your cart",
+      cart: populated,
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Server error", error: error.message });
+  }
+}
+
 module.exports = {
   addItemToCart,
+  addBundleToCart,
   updateCartItemQuantity,
   deleteCartItem,
   getCartItem,

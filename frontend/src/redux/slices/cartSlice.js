@@ -6,12 +6,19 @@ const initialState = {
   loading: false,
   error: null,
   deliveryInfo: {},
+  drawerOpen: false,
 };
 
 const cartSlice = createSlice({
   name: "cart",
   initialState,
   reducers: {
+    openCartDrawer: (state) => {
+      state.drawerOpen = true;
+    },
+    closeCartDrawer: (state) => {
+      state.drawerOpen = false;
+    },
     cartRequest: (state) => {
       state.loading = true;
       state.error = null;
@@ -51,6 +58,8 @@ const cartSlice = createSlice({
 });
 
 export const {
+  openCartDrawer,
+  closeCartDrawer,
   cartRequest,
   cartSuccess,
   cartFail,

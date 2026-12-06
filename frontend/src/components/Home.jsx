@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -14,10 +14,15 @@ import {
   Search as SearchIcon,
   SlidersHorizontal,
   Utensils,
+  MapPin,
+  LocateFixed,
+  Map as MapIcon,
+  LayoutGrid,
+  Clock,
+  Navigation,
+  Sliders,
 } from "lucide-react";
-import {
-  toggleVegOnly,
-} from "../redux/slices/restaurantSlice";
+import { toggleVegOnly } from "../redux/slices/restaurantSlice";
 import { getRestaurants } from "../redux/actions/restaurantAction";
 import { addItemToCart } from "../redux/actions/cartActions";
 import api from "../utils/api";
@@ -27,11 +32,21 @@ import Loader from "./layout/Loader";
 import Message from "./Message";
 import CountRestaurant from "./CountRestaurant";
 
+const RestaurantMap = lazy(() => import("./RestaurantMap"));
+
 const DISH_PRESETS = [
   "Spicy biryani under ₹260",
   "Pure veg snacks under ₹180",
   "Nut-free dessert or sweet",
   "Crispy dinner under ₹300",
+];
+
+const LOCATION_HUBS = [
+  { id: "mg-road", label: "MG Road, Bengaluru", lat: 12.9756, lng: 77.6066 },
+  { id: "koramangala", label: "Koramangala", lat: 12.9352, lng: 77.6245 },
+  { id: "indiranagar", label: "Indiranagar", lat: 12.9784, lng: 77.6408 },
+  { id: "hsr", label: "HSR Layout", lat: 12.9121, lng: 77.6387 },
+  { id: "mumbai", label: "Mumbai Central", lat: 19.076, lng: 72.8777 },
 ];
 
 const HomeContent = () => {
@@ -48,8 +63,11 @@ const HomeContent = () => {
 
   const { isAuthenticated, user } = useSelector((state) => state.user);
 
-  const [sortByRating, setSortByRating] = useState(false);
+  const [selectedHub, setSelectedHub] = useState(LOCATION_HUBS[0]);
+  const [viewMode, setViewMode] = useState("grid");
+  const [sortBy, setSortBy] = useState("none"); // "none" | "ratings" | "distance"
   const [minRating35, setMinRating35] = useState(false);
+  const [fastDelivery, setFastDelivery] = useState(false);
   const [positiveOnly, setPositiveOnly] = useState(false);
 
   // Smart dish search state
@@ -62,8 +80,36 @@ const HomeContent = () => {
       toast.error(restaurantsError);
       return;
     }
-    dispatch(getRestaurants(keyword));
-  }, [dispatch, restaurantsError, keyword]);
+    dispatch(
+      getRestaurants({
+        keyword,
+        lat: selectedHub.lat,
+        lng: selectedHub.lng,
+      })
+    );
+  }, [dispatch, restaurantsError, keyword, selectedHub]);
+
+  const handleUseGps = () => {
+    if (!navigator.geolocation) {
+      toast.error("Geolocation is not supported by your browser");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setSelectedHub({
+          id: "gps",
+          label: "Current GPS Location",
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        });
+        toast.success("Updated delivery distances to your GPS location");
+      },
+      () => {
+        toast.warning("Location permission denied; pick a neighborhood hub instead");
+      },
+      { timeout: 6000 }
+    );
+  };
 
   const runDishFinder = async (queryText) => {
     const q = (queryText ?? cravingQuery).trim();
@@ -86,27 +132,39 @@ const HomeContent = () => {
     }
   };
 
-  const hasActiveFilter = showVegOnly || minRating35 || positiveOnly || sortByRating;
+  const hasActiveFilter =
+    showVegOnly ||
+    minRating35 ||
+    fastDelivery ||
+    positiveOnly ||
+    sortBy !== "none";
 
   const resetAllFilters = () => {
     if (showVegOnly) dispatch(toggleVegOnly());
     setMinRating35(false);
+    setFastDelivery(false);
     setPositiveOnly(false);
-    setSortByRating(false);
+    setSortBy("none");
   };
 
   const filteredBase = restaurants.filter((rest) => {
     if (showVegOnly && !rest.isVeg) return false;
     if (minRating35 && Number(rest.ratings || 0) < 3.5) return false;
+    if (fastDelivery && Number(rest.etaMinutes || 99) > 25) return false;
     if (positiveOnly && rest.reviewSentiment !== "positive") return false;
     return true;
   });
 
-  const filteredRestaurants = sortByRating
-    ? [...filteredBase].sort(
-        (a, b) => (Number(b.ratings) || 0) - (Number(a.ratings) || 0)
-      )
-    : filteredBase;
+  const filteredRestaurants =
+    sortBy === "ratings"
+      ? [...filteredBase].sort(
+          (a, b) => (Number(b.ratings) || 0) - (Number(a.ratings) || 0)
+        )
+      : sortBy === "distance"
+        ? [...filteredBase].sort(
+            (a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999)
+          )
+        : filteredBase;
 
   const vegCount = restaurants.filter((r) => r.isVeg).length;
 
@@ -121,6 +179,39 @@ const HomeContent = () => {
 
   return (
     <div>
+      {/* Clean Location Selector Strip */}
+      <div className="oi-location-bar">
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <MapPin size={16} color="var(--brand)" />
+          <span style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--ink)" }}>
+            Delivering to:
+          </span>
+          {LOCATION_HUBS.map((hub) => (
+            <button
+              key={hub.id}
+              type="button"
+              className={`oi-preset-chip ${selectedHub.id === hub.id ? "active" : ""}`}
+              style={
+                selectedHub.id === hub.id
+                  ? { background: "var(--brand)", color: "#fff", borderColor: "var(--brand)" }
+                  : undefined
+              }
+              onClick={() => setSelectedHub(hub)}
+            >
+              {hub.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="oi-btn oi-btn-outline oi-btn-sm"
+          onClick={handleUseGps}
+        >
+          <LocateFixed size={14} /> Use My GPS
+        </button>
+      </div>
+
       {/* Clean Light Culinary Discovery Banner */}
       <section className="oi-discover-banner">
         <div>
@@ -134,8 +225,11 @@ const HomeContent = () => {
           </h1>
 
           <p className="oi-banner-sub">
-            Search naturally by taste, budget, diet, or allergen exclusions and match live menu
-            dishes across nearby kitchens in seconds.
+            Search naturally by taste, budget, diet, or allergen exclusions, or launch the{" "}
+            <Link to="/planner" style={{ color: "var(--brand)", fontWeight: 700, textDecoration: "underline" }}>
+              Group Feast Optimizer
+            </Link>{" "}
+            to build multi-course combos.
           </p>
 
           <form
@@ -188,15 +282,15 @@ const HomeContent = () => {
             </div>
             <div className="oi-stat-label">Dedicated Veg Menus</div>
           </div>
-          <div className="oi-stat-tile">
-            <div className="oi-stat-value" style={{ color: "var(--brand)" }}>
-              Free ₹499+
+          <Link to="/planner" className="oi-stat-tile" style={{ display: "block" }}>
+            <div className="oi-stat-value" style={{ color: "var(--brand)", display: "flex", alignItems: "center", gap: "6px" }}>
+              <Sliders size={17} /> Feast Builder
             </div>
-            <div className="oi-stat-label">Zero Delivery Fee</div>
-          </div>
+            <div className="oi-stat-label">Multi-course coupon combos</div>
+          </Link>
           <div className="oi-stat-tile">
-            <div className="oi-stat-value">WELCOME20</div>
-            <div className="oi-stat-label">20% Off Promo Active</div>
+            <div className="oi-stat-value">Free ₹499+</div>
+            <div className="oi-stat-label">Use WELCOME20 / FEAST25</div>
           </div>
         </div>
       </section>
@@ -354,6 +448,16 @@ const HomeContent = () => {
 
           <button
             type="button"
+            aria-pressed={fastDelivery}
+            className={`oi-filter-chip ${fastDelivery ? "active" : ""}`}
+            onClick={() => setFastDelivery((prev) => !prev)}
+          >
+            <Clock size={14} />
+            Under 25 min
+          </button>
+
+          <button
+            type="button"
             aria-pressed={minRating35}
             className={`oi-filter-chip ${minRating35 ? "active" : ""}`}
             onClick={() => setMinRating35((prev) => !prev)}
@@ -374,12 +478,26 @@ const HomeContent = () => {
 
           <button
             type="button"
-            aria-pressed={sortByRating}
-            className={`oi-filter-chip ${sortByRating ? "active" : ""}`}
-            onClick={() => setSortByRating((prev) => !prev)}
+            aria-pressed={sortBy === "distance"}
+            className={`oi-filter-chip ${sortBy === "distance" ? "active" : ""}`}
+            onClick={() =>
+              setSortBy((prev) => (prev === "distance" ? "none" : "distance"))
+            }
+          >
+            <Navigation size={14} />
+            Nearest
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={sortBy === "ratings"}
+            className={`oi-filter-chip ${sortBy === "ratings" ? "active" : ""}`}
+            onClick={() =>
+              setSortBy((prev) => (prev === "ratings" ? "none" : "ratings"))
+            }
           >
             <SlidersHorizontal size={14} />
-            Sort: Highest Rated
+            Top Rated
           </button>
 
           {hasActiveFilter && (
@@ -392,19 +510,46 @@ const HomeContent = () => {
             </button>
           )}
 
+          {/* Grid / Map View Toggle */}
+          <div className="oi-tabs" style={{ marginBottom: 0 }}>
+            <button
+              type="button"
+              className={`oi-tab ${viewMode === "grid" ? "active" : ""}`}
+              style={{ padding: "6px 12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+              onClick={() => setViewMode("grid")}
+            >
+              <LayoutGrid size={14} /> Grid
+            </button>
+            <button
+              type="button"
+              className={`oi-tab ${viewMode === "map" ? "active" : ""}`}
+              style={{ padding: "6px 12px", display: "inline-flex", alignItems: "center", gap: "5px" }}
+              onClick={() => setViewMode("map")}
+            >
+              <MapIcon size={14} /> Map
+            </button>
+          </div>
+
           {user?.role === "admin" && (
             <Link to="/admin" className="oi-btn oi-btn-dark oi-btn-sm">
-              <ShieldCheck size={14} /> Manage Console
+              <ShieldCheck size={14} /> Console
             </Link>
           )}
         </div>
       </div>
 
-      {/* Restaurants Grid */}
+      {/* Restaurants Grid or Interactive Map */}
       {restaurantsLoading ? (
         <Loader grid />
       ) : restaurantsError ? (
         <Message variant="danger">{restaurantsError}</Message>
+      ) : viewMode === "map" ? (
+        <Suspense fallback={<Loader />}>
+          <RestaurantMap
+            restaurants={filteredRestaurants}
+            referencePoint={selectedHub}
+          />
+        </Suspense>
       ) : filteredRestaurants.length > 0 ? (
         <section className="oi-rest-grid">
           {filteredRestaurants.map((restaurant) => (
@@ -413,7 +558,7 @@ const HomeContent = () => {
         </section>
       ) : (
         <Message variant="info">
-          No restaurants match these filters right now. Try resetting filters or search.
+          No restaurants match these filters right now. Try resetting filters or switching neighborhood.
         </Message>
       )}
     </div>

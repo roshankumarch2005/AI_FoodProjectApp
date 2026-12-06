@@ -7,6 +7,7 @@ const {
   createMenu,
   deleteMenu,
   addItemToMenu,
+  getPairings,
 } = require("../controllers/menuController");
 
 const { protect } = require("../controllers/authController");
@@ -16,6 +17,8 @@ router
   .route("/")
   .get(getAllMenus)
   .post(protect, authorizeRoles("admin"), createMenu);
+
+router.route("/pairings").get(getPairings);
 
 // add food item to a specific menu (more specific, must come before /:menuId)
 router

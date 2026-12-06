@@ -1,13 +1,22 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
-import { ArrowLeft, CheckCircle2, Clock, MapPin, Phone, User } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Phone,
+  User,
+  FastForward,
+} from "lucide-react";
 import Loader from "../layout/Loader";
 import Message from "../Message";
 import { getOrderDetails } from "../../redux/actions/orderActions";
-import { clearErrors } from "../../redux/slices/orderSlice";
+import { clearErrors, updateOrderStatusLive } from "../../redux/slices/orderSlice";
 import { getFallbackFoodImage } from "../../utils/imageFallback";
+import api from "../../utils/api";
 
 const TIMELINE_STEPS = [
   "Processing",
@@ -22,6 +31,8 @@ const OrderDetails = () => {
   const { id } = useParams();
 
   const { loading, error, order } = useSelector((state) => state.order);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
 
   useEffect(() => {
     dispatch(getOrderDetails(id));
@@ -33,6 +44,64 @@ const OrderDetails = () => {
       dispatch(clearErrors());
     }
   }, [error, dispatch]);
+
+  const currentStatus = order?.orderStatus;
+  const isTerminal =
+    currentStatus === "Delivered" || currentStatus === "Cancelled";
+
+  // Live Server-Sent Events (SSE) subscription while order is active
+  useEffect(() => {
+    if (!id || !order?._id || isTerminal) return undefined;
+
+    const token = localStorage.getItem("token") || "";
+    const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+    const streamUrl = `${base}/api/v1/eats/orders/${id}/stream?token=${encodeURIComponent(token)}`;
+
+    const es = new EventSource(streamUrl, { withCredentials: true });
+    es.onopen = () => setLiveConnected(true);
+    es.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (payload?.orderStatus && payload.orderStatus !== currentStatus) {
+          dispatch(updateOrderStatusLive(payload));
+          toast.info(`Order status updated: ${payload.orderStatus}`);
+        } else if (payload?.statusHistory) {
+          dispatch(updateOrderStatusLive(payload));
+        }
+      } catch {
+        // ignore keepalive parse errors
+      }
+    };
+    es.onerror = () => {
+      setLiveConnected(false);
+    };
+
+    return () => {
+      setLiveConnected(false);
+      es.close();
+    };
+  }, [id, order?._id, isTerminal, currentStatus, dispatch]);
+
+  const handleAdvanceDemo = async () => {
+    setAdvancing(true);
+    try {
+      const { data } = await api.post(`/v1/eats/orders/${id}/advance-demo`);
+      if (data?.order) {
+        dispatch(
+          updateOrderStatusLive({
+            orderId: data.order._id,
+            orderStatus: data.order.orderStatus,
+            statusHistory: data.order.statusHistory,
+            deliveredAt: data.order.deliveredAt,
+          })
+        );
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Unable to advance order step");
+    } finally {
+      setAdvancing(false);
+    }
+  };
 
   if (loading || !order) {
     return <Loader />;
@@ -52,12 +121,17 @@ const OrderDetails = () => {
     deliveryCharge = 0,
     finalTotal = 0,
     orderStatus = "Processing",
+    statusHistory = [],
     createdAt,
   } = order;
 
   const isPaid = paymentInfo?.status === "paid";
   const isCancelled = orderStatus === "Cancelled";
   const currentStepIdx = TIMELINE_STEPS.indexOf(orderStatus);
+
+  const historyTimeByStatus = new Map(
+    (statusHistory || []).map((entry) => [entry.status, entry.at])
+  );
 
   const deliveryAddress = [
     deliveryInfo.address,
@@ -70,10 +144,22 @@ const OrderDetails = () => {
 
   return (
     <div>
-      <div style={{ marginBottom: "16px" }}>
+      <div style={{ marginBottom: "16px", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
         <Link to="/eats/orders/me/myOrders" className="oi-btn oi-btn-outline oi-btn-sm">
           <ArrowLeft size={14} /> Back to My Orders
         </Link>
+
+        {!isTerminal && (
+          <button
+            type="button"
+            className="oi-btn oi-btn-outline oi-btn-sm"
+            disabled={advancing}
+            onClick={handleAdvanceDemo}
+          >
+            <FastForward size={14} />
+            {advancing ? "Updating Kitchen..." : "Simulate Next Kitchen Step"}
+          </button>
+        )}
       </div>
 
       <div className="oi-panel" style={{ marginBottom: "20px" }}>
@@ -96,7 +182,13 @@ const OrderDetails = () => {
             </p>
           </div>
 
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+            {!isTerminal && (
+              <span className="oi-badge oi-badge-veg">
+                <span className="oi-live-dot" />
+                {liveConnected ? "Live SSE Connected" : "Connecting Stream..."}
+              </span>
+            )}
             <span className={`oi-badge ${isPaid ? "oi-badge-veg" : "oi-badge-nonveg"}`}>
               {isPaid ? "Paid via Stripe" : "Payment Pending"}
             </span>
@@ -122,6 +214,7 @@ const OrderDetails = () => {
             {TIMELINE_STEPS.map((step, idx) => {
               const isDone = idx < currentStepIdx || orderStatus === "Delivered";
               const isCurrent = idx === currentStepIdx && orderStatus !== "Delivered";
+              const ts = historyTimeByStatus.get(step);
               return (
                 <div
                   key={step}
@@ -132,7 +225,12 @@ const OrderDetails = () => {
                   <div style={{ marginBottom: "4px" }}>
                     {isDone ? <CheckCircle2 size={16} /> : <Clock size={16} />}
                   </div>
-                  {step}
+                  <div>{step}</div>
+                  {ts && (
+                    <div style={{ fontSize: "0.7rem", marginTop: "3px", opacity: 0.8 }}>
+                      {new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </div>
+                  )}
                 </div>
               );
             })}

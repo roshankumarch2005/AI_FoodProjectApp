@@ -1,6 +1,8 @@
 import React from "react";
 import { Link } from "react-router-dom";
 
+const apiDocsUrl = `${(import.meta.env.VITE_API_URL || "").replace(/\/$/, "")}/api/docs`;
+
 const Footer = () => {
   return (
     <footer className="oi-footer">
@@ -10,9 +12,12 @@ const Footer = () => {
         </div>
         <div style={{ display: "flex", gap: "18px", flexWrap: "wrap" }}>
           <Link to="/">Restaurants</Link>
+          <Link to="/planner">Feast Planner</Link>
           <Link to="/cart">Cart</Link>
           <Link to="/eats/orders/me/myOrders">My Orders</Link>
-          <span>Built with MERN, Stripe &amp; Groq</span>
+          <a href={apiDocsUrl} target="_blank" rel="noreferrer">
+            API Docs
+          </a>
         </div>
       </div>
     </footer>

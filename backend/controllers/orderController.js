@@ -1,8 +1,12 @@
 const Order = require("../models/order");
 const Cart = require("../models/cartModel");
+const User = require("../models/user");
+const jwt = require("jsonwebtoken");
 const { ObjectId } = require("mongodb");
 const ErrorHandler = require("../utils/errorHandler");
 const catchAsyncErrors = require("../middlewares/catchAsyncErrors");
+const orderEvents = require("../utils/orderEvents");
+const { getTelemetrySnapshot } = require("../middlewares/telemetry");
 const { loadEnv } = require("../utils/env");
 
 loadEnv();
@@ -219,9 +223,129 @@ exports.updateOrderStatus = catchAsyncErrors(async (req, res, next) => {
   }
 
   await order.save();
+  orderEvents.emitOrderUpdate(order);
 
   res.status(200).json({
     success: true,
     order,
+  });
+});
+
+/**
+ * Live Server-Sent Events (SSE) stream for order progress updates.
+ * Accepts JWT via ?token=..., Authorization header, or jwt cookie so browser EventSource works natively.
+ */
+exports.streamOrderStatus = async (req, res, next) => {
+  try {
+    let token = null;
+    if (req.headers.authorization?.startsWith("Bearer")) {
+      token = req.headers.authorization.split(" ")[1];
+    } else if (req.query?.token) {
+      token = String(req.query.token);
+    } else if (req.cookies?.jwt) {
+      token = req.cookies.jwt;
+    }
+
+    if (!token) {
+      return next(new ErrorHandler("Authentication required for live order stream", 401));
+    }
+
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const currentUser = await User.findById(decoded.id);
+    if (!currentUser) {
+      return next(new ErrorHandler("User no longer exists", 401));
+    }
+
+    const order = await Order.findById(req.params.id).select("user orderStatus statusHistory deliveredAt");
+    if (!order) {
+      return next(new ErrorHandler("Order not found", 404));
+    }
+
+    if (
+      String(order.user) !== String(currentUser._id) &&
+      currentUser.role !== "admin"
+    ) {
+      return next(new ErrorHandler("Forbidden: Cannot stream another user's order", 403));
+    }
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+
+    const sendEvent = (payload) => {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    orderEvents.activeStreams += 1;
+    sendEvent({
+      orderId: String(order._id),
+      orderStatus: order.orderStatus,
+      statusHistory: order.statusHistory || [],
+      deliveredAt: order.deliveredAt || null,
+      connectedAt: new Date().toISOString(),
+    });
+
+    const channel = orderEvents.channel(order._id);
+    const onUpdate = (payload) => sendEvent(payload);
+    orderEvents.on(channel, onUpdate);
+
+    const heartbeat = setInterval(() => {
+      res.write(": ping\n\n");
+    }, 25000);
+    if (typeof heartbeat.unref === "function") {
+      heartbeat.unref();
+    }
+
+    req.on("close", () => {
+      clearInterval(heartbeat);
+      orderEvents.off(channel, onUpdate);
+      orderEvents.activeStreams = Math.max(0, orderEvents.activeStreams - 1);
+    });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+/**
+ * Interactive kitchen progression helper (owner or admin) so live SSE updates can be previewed cleanly.
+ */
+exports.advanceOrderDemo = catchAsyncErrors(async (req, res, next) => {
+  const FLOW = ["Processing", "Confirmed", "Preparing", "Out for Delivery", "Delivered"];
+  const order = await Order.findById(req.params.id);
+  if (!order) {
+    return next(new ErrorHandler("No Order found with this ID", 404));
+  }
+
+  if (
+    String(order.user) !== String(req.user._id) &&
+    req.user.role !== "admin"
+  ) {
+    return next(new ErrorHandler("Forbidden", 403));
+  }
+
+  const idx = FLOW.indexOf(order.orderStatus);
+  if (idx === -1 || idx >= FLOW.length - 1) {
+    return res.status(200).json({ success: true, order });
+  }
+
+  const nextStatus = FLOW[idx + 1];
+  order.orderStatus = nextStatus;
+  order.statusHistory = order.statusHistory || [];
+  order.statusHistory.push({ status: nextStatus, at: new Date() });
+  if (nextStatus === "Delivered") {
+    order.deliveredAt = new Date();
+  }
+
+  await order.save();
+  orderEvents.emitOrderUpdate(order);
+
+  res.status(200).json({ success: true, order });
+});
+
+exports.getAdminTelemetry = catchAsyncErrors(async (req, res) => {
+  res.status(200).json({
+    success: true,
+    telemetry: getTelemetrySnapshot(orderEvents.activeStreams),
   });
 });

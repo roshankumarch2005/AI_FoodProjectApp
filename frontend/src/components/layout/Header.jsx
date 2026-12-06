@@ -10,9 +10,11 @@ import {
   ShieldCheck,
   LogOut,
   LogIn,
+  Sliders,
 } from "lucide-react";
 import { logout } from "../../redux/actions/userActions";
 import { toggleVegOnly } from "../../redux/slices/restaurantSlice";
+import { openCartDrawer } from "../../redux/slices/cartSlice";
 import Search from "./Search";
 
 const OrderItBrandMark = () => (
@@ -99,6 +101,11 @@ const Header = () => {
         </div>
 
         <nav className="oi-nav-actions" aria-label="Main Navigation">
+          <Link to="/planner" className="oi-nav-pill">
+            <Sliders size={15} />
+            <span>Feast Planner</span>
+          </Link>
+
           {user?.role === "admin" && (
             <Link to="/admin" className="oi-nav-pill">
               <ShieldCheck size={16} />
@@ -106,11 +113,15 @@ const Header = () => {
             </Link>
           )}
 
-          <Link to="/cart" className="oi-nav-pill oi-cart-pill">
+          <button
+            type="button"
+            className="oi-nav-pill oi-cart-pill"
+            onClick={() => dispatch(openCartDrawer())}
+          >
             <ShoppingBag size={16} />
             <span>Cart</span>
             <span className="oi-cart-badge">{totalUnits}</span>
-          </Link>
+          </button>
 
           {user ? (
             <div className="oi-user-menu" ref={menuRef}>

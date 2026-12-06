@@ -11,6 +11,7 @@ import {
   UtensilsCrossed,
   ShoppingBag,
   Store,
+  Activity,
 } from "lucide-react";
 import api from "../../utils/api";
 import { getFallbackFoodImage } from "../../utils/imageFallback";
@@ -47,6 +48,7 @@ const AdminDashboard = () => {
   const [orders, setOrders] = useState([]);
   const [totalRevenue, setTotalRevenue] = useState(0);
   const [coupons, setCoupons] = useState([]);
+  const [telemetry, setTelemetry] = useState(null);
   const [loadingAdmin, setLoadingAdmin] = useState(true);
   const [enriching, setEnriching] = useState(false);
 
@@ -98,12 +100,14 @@ const AdminDashboard = () => {
     Promise.all([
       api.get("/v1/eats/orders/admin/all"),
       api.get("/v1/coupon"),
+      api.get("/v1/eats/orders/admin/telemetry"),
     ])
-      .then(([ordersRes, couponsRes]) => {
+      .then(([ordersRes, couponsRes, telRes]) => {
         if (!active) return;
         setOrders(ordersRes.data.orders || []);
         setTotalRevenue(ordersRes.data.totalAmount || 0);
         setCoupons(couponsRes.data.data || []);
+        setTelemetry(telRes.data.telemetry || null);
       })
       .catch((err) => {
         if (active) {
@@ -409,6 +413,9 @@ const AdminDashboard = () => {
         <button type="button" className={`oi-tab ${tab === "coupons" ? "active" : ""}`} onClick={() => setTab("coupons")}>
           <Tag size={14} style={{ verticalAlign: "-2px", marginRight: "5px" }} /> Coupons
         </button>
+        <button type="button" className={`oi-tab ${tab === "telemetry" ? "active" : ""}`} onClick={() => setTab("telemetry")}>
+          <Activity size={14} style={{ verticalAlign: "-2px", marginRight: "5px" }} /> Telemetry
+        </button>
       </div>
 
       {loadingAdmin && tab === "orders" ? (
@@ -648,7 +655,7 @@ const AdminDashboard = () => {
             </button>
           </form>
         </div>
-      ) : (
+      ) : tab === "coupons" ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(310px, 1fr))", gap: "20px", alignItems: "start" }}>
           <form className="oi-panel" onSubmit={handleCreateCoupon}>
             <h3 style={{ margin: "0 0 12px" }}>Create Promo Coupon</h3>
@@ -715,6 +722,75 @@ const AdminDashboard = () => {
               {coupons.length === 0 && <p style={{ color: "var(--ink-muted)" }}>No coupons yet.</p>}
             </div>
           </div>
+        </div>
+      ) : (
+        <div className="oi-panel">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
+            <h3 style={{ margin: 0 }}>Runtime API Telemetry &amp; SSE Streams</h3>
+            <button
+              type="button"
+              className="oi-btn oi-btn-outline oi-btn-sm"
+              onClick={async () => {
+                try {
+                  const { data } = await api.get("/v1/eats/orders/admin/telemetry");
+                  setTelemetry(data.telemetry);
+                } catch {
+                  toast.error("Failed to refresh telemetry");
+                }
+              }}
+            >
+              <RefreshCw size={13} /> Refresh
+            </button>
+          </div>
+
+          {telemetry ? (
+            <>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "12px", marginBottom: "18px" }}>
+                <div className="oi-stat-tile">
+                  <div className="oi-stat-value">{telemetry.totalRequests}</div>
+                  <div className="oi-stat-label">Total Requests</div>
+                </div>
+                <div className="oi-stat-tile">
+                  <div className="oi-stat-value">{telemetry.avgLatencyMs} ms</div>
+                  <div className="oi-stat-label">Avg Latency (p95: {telemetry.p95LatencyMs} ms)</div>
+                </div>
+                <div className="oi-stat-tile">
+                  <div className="oi-stat-value">{telemetry.activeSseStreams}</div>
+                  <div className="oi-stat-label">Active Live SSE Streams</div>
+                </div>
+                <div className="oi-stat-tile">
+                  <div className="oi-stat-value">{telemetry.memoryMb} MB</div>
+                  <div className="oi-stat-label">Process RSS · Uptime {telemetry.uptimeSeconds}s</div>
+                </div>
+                <div className="oi-stat-tile">
+                  <div className="oi-stat-value">{telemetry.errors4xx} / {telemetry.errors5xx}</div>
+                  <div className="oi-stat-label">4xx / 5xx Responses</div>
+                </div>
+              </div>
+
+              <h4 style={{ margin: "0 0 10px" }}>Top Endpoints</h4>
+              <div className="oi-table-wrap">
+                <table className="oi-table">
+                  <thead>
+                    <tr>
+                      <th>Endpoint</th>
+                      <th>Hits</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(telemetry.topRoutes || []).map((r) => (
+                      <tr key={r.route}>
+                        <td><code>{r.route}</code></td>
+                        <td><strong>{r.hits}</strong></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <p style={{ color: "var(--ink-muted)" }}>Telemetry data unavailable.</p>
+          )}
         </div>
       )}
     </div>

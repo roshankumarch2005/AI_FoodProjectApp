@@ -7,6 +7,9 @@ const {
   myOrders,
   allOrders,
   updateOrderStatus,
+  streamOrderStatus,
+  advanceOrderDemo,
+  getAdminTelemetry,
 } = require("../controllers/orderController");
 
 const authController = require("../controllers/authController");
@@ -19,9 +22,14 @@ router
   .route("/admin/all")
   .get(authController.protect, authorizeRoles("admin"), allOrders);
 router
+  .route("/admin/telemetry")
+  .get(authController.protect, authorizeRoles("admin"), getAdminTelemetry);
+router
   .route("/admin/:id/status")
   .patch(authController.protect, authorizeRoles("admin"), updateOrderStatus);
 
+router.route("/:id/stream").get(streamOrderStatus);
+router.route("/:id/advance-demo").post(authController.protect, advanceOrderDemo);
 router.route("/:id").get(authController.protect, getSingleOrder);
 
 module.exports = router;

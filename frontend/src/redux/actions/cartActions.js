@@ -6,6 +6,7 @@ import {
   cartFail,
   updateCartSuccess,
   removeCartSuccess,
+  openCartDrawer,
 } from "../slices/cartSlice";
 
 export const fetchCartItems = () => async (dispatch) => {
@@ -41,6 +42,25 @@ export const addItemToCart =
       toast.error(msg);
     }
   };
+
+export const addBundleToCart = (restaurantId, items) => async (dispatch) => {
+  try {
+    dispatch(cartRequest());
+    const { data } = await api.post("/v1/eats/cart/add-bundle", {
+      restaurantId,
+      items,
+    });
+    dispatch(cartSuccess(data.cart));
+    dispatch(openCartDrawer());
+    toast.success("Feast combo loaded into your cart!");
+    return true;
+  } catch (error) {
+    const msg = error.response?.data?.message || "Unable to add combo to cart";
+    dispatch(cartFail(msg));
+    toast.error(msg);
+    return false;
+  }
+};
 
 export const updateCartQuantity = (foodItemId, quantity) => async (dispatch) => {
   try {

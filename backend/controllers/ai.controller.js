@@ -3,7 +3,9 @@ const aiService = require("../services/ai.service");
 const FoodItem = require("../models/foodItem");
 const Restaurant = require("../models/restaurant");
 const Menu = require("../models/menu");
+const Coupon = require("../models/couponModel");
 const { analyzeReviewsWithAI } = require("../services/aiReviewAnalyzer");
+const { buildFeastPlans } = require("../services/feastPlanner.service");
 
 exports.generateFoodAI = catchAsync(async (req, res) => {
   const { name, category, spiceLevel, price } = req.body;
@@ -158,6 +160,50 @@ exports.recommendDishes = catchAsync(async (req, res) => {
   res.status(200).json({
     success: true,
     ...result,
+  });
+});
+
+/**
+ * Constrained multi-course group Feast Planner with automatic best-coupon optimization.
+ */
+exports.planFeast = catchAsync(async (req, res) => {
+  const {
+    peopleCount = 2,
+    budgetInr = 650,
+    diet = "any",
+    excludedAllergens = [],
+    spicePreference = "any",
+  } = req.body || {};
+
+  const [menus, coupons] = await Promise.all([
+    Menu.find()
+      .populate("restaurant", "name address ratings isVeg images location")
+      .populate("menu.items")
+      .lean(),
+    Coupon.find({ expire: { $gt: new Date() } }).lean(),
+  ]);
+
+  const menuCatalogs = menus
+    .filter((m) => m.restaurant?._id)
+    .map((m) => ({
+      restaurant: m.restaurant,
+      categories: m.menu || [],
+    }));
+
+  const plans = buildFeastPlans({
+    menuCatalogs,
+    coupons,
+    peopleCount,
+    budgetInr,
+    diet,
+    excludedAllergens,
+    spicePreference,
+  });
+
+  res.status(200).json({
+    success: true,
+    count: plans.length,
+    plans,
   });
 });
 

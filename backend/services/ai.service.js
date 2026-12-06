@@ -447,6 +447,7 @@ function scoreCatalogDishes(catalogEntries, intent, rawQuery = "") {
 
 exports.extractIntentFallback = extractIntentFallback;
 exports.scoreCatalogDishes = scoreCatalogDishes;
+exports.isLikelyVegetarian = isLikelyVegetarian;
 
 exports.recommendDishesWithAI = async ({
   query,

@@ -8,8 +8,9 @@ router.get("/test", (req, res) => {
   res.json({ status: "ok", message: "AI route working" });
 });
 
-// Public customer AI Craving Concierge & Review feed
+// Public customer AI Craving Concierge, Feast Optimizer & Review feed
 router.post("/recommend", aiController.recommendDishes);
+router.post("/feast-plan", aiController.planFeast);
 router.get("/stores/:id/reviews", aiController.getRestaurantReviews);
 
 // Customer review submission (re-runs AI review analysis)
