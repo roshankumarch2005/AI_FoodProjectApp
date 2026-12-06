@@ -68,6 +68,19 @@ const CartDrawer = () => {
     0
   );
   const totalUnits = validItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  const mealMacros = validItems.reduce(
+    (acc, item) => {
+      const q = Number(item.quantity) || 0;
+      const n = item.foodItem?.nutrition || {};
+      return {
+        calories: acc.calories + (Number(n.calories) || 0) * q,
+        proteinG: acc.proteinG + (Number(n.proteinG) || 0) * q,
+        carbsG: acc.carbsG + (Number(n.carbsG) || 0) * q,
+        fatG: acc.fatG + (Number(n.fatG) || 0) * q,
+      };
+    },
+    { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 }
+  );
   const remainingFree = Math.max(0, FREE_DELIVERY_THRESHOLD - subtotal);
   const progress = Math.min(100, (subtotal / FREE_DELIVERY_THRESHOLD) * 100);
 
@@ -250,6 +263,11 @@ const CartDrawer = () => {
 
         {validItems.length > 0 && (
           <div className="oi-drawer-foot">
+            {mealMacros.calories > 0 && (
+              <div style={{ fontSize: "0.75rem", color: "var(--ink-secondary)", marginBottom: "8px", fontWeight: 600 }}>
+                Meal Macros: <strong>{mealMacros.calories} kcal</strong> · {mealMacros.proteinG}g P · {mealMacros.carbsG}g C · {mealMacros.fatG}g F
+              </div>
+            )}
             <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: "1.02rem", marginBottom: "10px" }}>
               <span>Subtotal</span>
               <span>₹{subtotal.toFixed(2)}</span>

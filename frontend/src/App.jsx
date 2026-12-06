@@ -29,6 +29,7 @@ import OrderDetails from "./components/order/OrderDetails";
 
 const AdminDashboard = lazy(() => import("./components/admin/AdminDashboard"));
 const FeastPlanner = lazy(() => import("./components/planner/FeastPlanner"));
+const CopilotWidget = lazy(() => import("./components/copilot/CopilotWidget"));
 
 const FloatingCartBar = () => {
   const dispatch = useDispatch();
@@ -114,6 +115,9 @@ function App() {
           </main>
           <FloatingCartBar />
           <CartDrawer />
+          <Suspense fallback={null}>
+            <CopilotWidget />
+          </Suspense>
           <Footer />
         </div>
       </Router>

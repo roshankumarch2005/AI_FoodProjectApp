@@ -38,6 +38,18 @@ const OPENAPI_SPEC = {
     "/ai/feast-plan": {
       post: { summary: "Multi-course group meal & coupon combo optimizer", tags: ["AI & Optimization"] },
     },
+    "/ai/copilot/stream": {
+      post: { summary: "Streaming SSE dining copilot executing live database tools", tags: ["AI & Optimization"] },
+    },
+    "/ai/compare": {
+      get: { summary: "Side-by-side restaurant comparison matrix & winner verdict", tags: ["AI & Optimization"] },
+    },
+    "/ai/admin/menu-insights": {
+      get: { summary: "Admin low-stock inventory radar and missing course gap insights", tags: ["Admin"] },
+    },
+    "/users/favorites/toggle": {
+      post: { summary: "Save or unsave favorite restaurant or dish", tags: ["Auth & Preferences"] },
+    },
     "/ai/stores/{id}/reviews": {
       get: { summary: "Fetch restaurant customer reviews and AI takeaways", tags: ["Reviews"] },
     },

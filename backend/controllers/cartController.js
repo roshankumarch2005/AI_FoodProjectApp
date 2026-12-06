@@ -3,7 +3,7 @@ const FoodItem = require("../models/foodItem");
 const Restaurant = require("../models/restaurant");
 
 const POPULATE_CART_OPTIONS = [
-  { path: "items.foodItem", select: "name price images stock description" },
+  { path: "items.foodItem", select: "name price images stock description nutrition aiAllergens" },
   { path: "restaurant", select: "name address isVeg" },
 ];
 

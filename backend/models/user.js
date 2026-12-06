@@ -55,6 +55,25 @@ const userSchema = new mongoose.Schema(
     url: String,
   },
 
+  favoriteRestaurants: [
+    {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Restaurant",
+    },
+  ],
+
+  favoriteDishes: [
+    {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "FoodItem",
+    },
+  ],
+
+  dietaryPrefs: {
+    vegOnly: { type: Boolean, default: false },
+    excludedAllergens: { type: [String], default: [] },
+  },
+
   passwordChangedAt: Date,
   passwordResetToken: String,
   passwordResetExpires: Date,

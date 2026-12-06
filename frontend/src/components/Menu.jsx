@@ -11,6 +11,7 @@ import {
   Search as SearchIcon,
   Leaf,
   Plus,
+  Flame,
 } from "lucide-react";
 import { getMenus } from "../redux/actions/menuActions";
 import Fooditem from "./Fooditem";
@@ -33,6 +34,8 @@ const Menu = () => {
   const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [dishQuery, setDishQuery] = useState("");
   const [vegDishesOnly, setVegDishesOnly] = useState(false);
+  const [highProteinOnly, setHighProteinOnly] = useState(false);
+  const [lightCalorieOnly, setLightCalorieOnly] = useState(false);
 
   // Review submission state
   const [rating, setRating] = useState(5);
@@ -124,6 +127,15 @@ const Menu = () => {
           if (!explicitVeg && nonVegRegex.test(text)) {
             return false;
           }
+        }
+        if (highProteinOnly && Number(item.nutrition?.proteinG || 0) < 20) {
+          return false;
+        }
+        if (
+          lightCalorieOnly &&
+          (Number(item.nutrition?.calories || 0) <= 0 || Number(item.nutrition?.calories || 9999) > 380)
+        ) {
+          return false;
         }
         return true;
       }),
@@ -253,10 +265,27 @@ const Menu = () => {
             <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
               <button
                 type="button"
+                aria-pressed={vegDishesOnly}
                 className={`oi-filter-chip ${vegDishesOnly ? "active-veg" : ""}`}
                 onClick={() => setVegDishesOnly((p) => !p)}
               >
                 <Leaf size={14} /> Veg Picks
+              </button>
+              <button
+                type="button"
+                aria-pressed={highProteinOnly}
+                className={`oi-filter-chip ${highProteinOnly ? "active" : ""}`}
+                onClick={() => setHighProteinOnly((p) => !p)}
+              >
+                <Flame size={14} /> High Protein (20g+)
+              </button>
+              <button
+                type="button"
+                aria-pressed={lightCalorieOnly}
+                className={`oi-filter-chip ${lightCalorieOnly ? "active" : ""}`}
+                onClick={() => setLightCalorieOnly((p) => !p)}
+              >
+                Light (&lt;380 kcal)
               </button>
               <div style={{ position: "relative" }}>
                 <SearchIcon

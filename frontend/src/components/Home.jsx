@@ -21,6 +21,8 @@ import {
   Clock,
   Navigation,
   Sliders,
+  Heart,
+  ArrowLeftRight,
 } from "lucide-react";
 import { toggleVegOnly } from "../redux/slices/restaurantSlice";
 import { getRestaurants } from "../redux/actions/restaurantAction";
@@ -28,6 +30,7 @@ import { addItemToCart } from "../redux/actions/cartActions";
 import api from "../utils/api";
 import { getFallbackFoodImage } from "../utils/imageFallback";
 import Restaurant from "./Restaurant";
+import CompareModal from "./CompareModal";
 import Loader from "./layout/Loader";
 import Message from "./Message";
 import CountRestaurant from "./CountRestaurant";
@@ -61,7 +64,11 @@ const HomeContent = () => {
     showVegOnly,
   } = useSelector((state) => state.restaurants);
 
-  const { isAuthenticated, user } = useSelector((state) => state.user);
+  const {
+    isAuthenticated,
+    user,
+    guestFavoriteRestaurants = [],
+  } = useSelector((state) => state.user);
 
   const [selectedHub, setSelectedHub] = useState(LOCATION_HUBS[0]);
   const [viewMode, setViewMode] = useState("grid");
@@ -69,6 +76,9 @@ const HomeContent = () => {
   const [minRating35, setMinRating35] = useState(false);
   const [fastDelivery, setFastDelivery] = useState(false);
   const [positiveOnly, setPositiveOnly] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [compareIds, setCompareIds] = useState([]);
+  const [showCompareModal, setShowCompareModal] = useState(false);
 
   // Smart dish search state
   const [cravingQuery, setCravingQuery] = useState("");
@@ -137,6 +147,7 @@ const HomeContent = () => {
     minRating35 ||
     fastDelivery ||
     positiveOnly ||
+    favoritesOnly ||
     sortBy !== "none";
 
   const resetAllFilters = () => {
@@ -144,7 +155,27 @@ const HomeContent = () => {
     setMinRating35(false);
     setFastDelivery(false);
     setPositiveOnly(false);
+    setFavoritesOnly(false);
     setSortBy("none");
+  };
+
+  const favoriteSet = new Set(
+    (isAuthenticated
+      ? (user?.favoriteRestaurants || []).map((id) => String(id?._id || id))
+      : guestFavoriteRestaurants) || []
+  );
+
+  const handleToggleCompare = (restId) => {
+    setCompareIds((prev) => {
+      if (prev.includes(restId)) {
+        return prev.filter((id) => id !== restId);
+      }
+      if (prev.length >= 3) {
+        toast.info("You can compare up to 3 kitchens at a time");
+        return prev;
+      }
+      return [...prev, restId];
+    });
   };
 
   const filteredBase = restaurants.filter((rest) => {
@@ -152,6 +183,7 @@ const HomeContent = () => {
     if (minRating35 && Number(rest.ratings || 0) < 3.5) return false;
     if (fastDelivery && Number(rest.etaMinutes || 99) > 25) return false;
     if (positiveOnly && rest.reviewSentiment !== "positive") return false;
+    if (favoritesOnly && !favoriteSet.has(String(rest._id))) return false;
     return true;
   });
 
@@ -478,6 +510,16 @@ const HomeContent = () => {
 
           <button
             type="button"
+            aria-pressed={favoritesOnly}
+            className={`oi-filter-chip ${favoritesOnly ? "active" : ""}`}
+            onClick={() => setFavoritesOnly((prev) => !prev)}
+          >
+            <Heart size={14} />
+            Favorites
+          </button>
+
+          <button
+            type="button"
             aria-pressed={sortBy === "distance"}
             className={`oi-filter-chip ${sortBy === "distance" ? "active" : ""}`}
             onClick={() =>
@@ -553,13 +595,51 @@ const HomeContent = () => {
       ) : filteredRestaurants.length > 0 ? (
         <section className="oi-rest-grid">
           {filteredRestaurants.map((restaurant) => (
-            <Restaurant key={restaurant._id} restaurant={restaurant} />
+            <Restaurant
+              key={restaurant._id}
+              restaurant={restaurant}
+              compareSelected={compareIds.includes(restaurant._id)}
+              onToggleCompare={handleToggleCompare}
+            />
           ))}
         </section>
       ) : (
         <Message variant="info">
           No restaurants match these filters right now. Try resetting filters or switching neighborhood.
         </Message>
+      )}
+
+      {compareIds.length > 0 && (
+        <div className="oi-compare-bar oi-no-print">
+          <ArrowLeftRight size={16} color="var(--brand)" />
+          <span style={{ fontSize: "0.86rem", fontWeight: 700 }}>
+            {compareIds.length} kitchen{compareIds.length > 1 ? "s" : ""} selected
+          </span>
+          <button
+            type="button"
+            className="oi-btn oi-btn-primary oi-btn-sm"
+            disabled={compareIds.length < 2}
+            onClick={() => setShowCompareModal(true)}
+          >
+            {compareIds.length < 2 ? "Pick 1 more to Compare" : `Compare Now (${compareIds.length})`}
+          </button>
+          <button
+            type="button"
+            className="oi-btn oi-btn-outline oi-btn-sm"
+            onClick={() => setCompareIds([])}
+            aria-label="Clear comparison"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {showCompareModal && (
+        <CompareModal
+          restaurantIds={compareIds}
+          referencePoint={selectedHub}
+          onClose={() => setShowCompareModal(false)}
+        />
       )}
     </div>
   );

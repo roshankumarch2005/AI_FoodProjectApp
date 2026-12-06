@@ -2,6 +2,7 @@ const Fooditem = require("../models/foodItem");
 const Menu = require("../models/menu");
 const ErrorHandler = require("../utils/errorHandler");
 const catchAsync = require("../middlewares/catchAsyncErrors");
+const { estimateDishNutrition } = require("../services/nutritionEstimator.service");
 
 exports.getAllFoodItems = catchAsync(async (req, res) => {
   let restaurantId = {};
@@ -36,6 +37,15 @@ exports.createFoodItem = catchAsync(async (req, res) => {
         url: "/images/images.png",
       },
     ];
+  }
+
+  if (!body.nutrition || !body.nutrition.calories) {
+    body.nutrition = estimateDishNutrition({
+      name: body.name,
+      category: body.category || "",
+      description: body.aiDescription || body.description || "",
+      price: body.price,
+    });
   }
 
   const fooditem = await Fooditem.create(body);

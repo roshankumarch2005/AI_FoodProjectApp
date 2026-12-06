@@ -12,8 +12,11 @@ import {
   Utensils,
   Clock,
   Navigation,
+  Heart,
+  ArrowLeftRight,
 } from "lucide-react";
 import { deleteRestaurant } from "../redux/actions/restaurantAction";
+import { toggleFavoriteItem } from "../redux/actions/userActions";
 import { getFallbackFoodImage } from "../utils/imageFallback";
 
 const SENTIMENT_META = {
@@ -22,11 +25,26 @@ const SENTIMENT_META = {
   mixed: { label: "Mixed Reviews", cls: "oi-badge-warn" },
 };
 
-const Restaurant = ({ restaurant }) => {
+const Restaurant = ({ restaurant, compareSelected = false, onToggleCompare }) => {
   const dispatch = useDispatch();
   const [showHighlights, setShowHighlights] = useState(false);
 
-  const { isAuthenticated, user } = useSelector((state) => state.user || {});
+  const {
+    isAuthenticated,
+    user,
+    guestFavoriteRestaurants = [],
+  } = useSelector((state) => state.user || {});
+
+  const favoriteIds = isAuthenticated
+    ? (user?.favoriteRestaurants || []).map((id) => String(id?._id || id))
+    : guestFavoriteRestaurants;
+  const isFavorited = favoriteIds.includes(String(restaurant._id));
+
+  const handleToggleFavorite = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dispatch(toggleFavoriteItem("restaurant", restaurant._id));
+  };
 
   const handleDelete = (e) => {
     e.preventDefault();
@@ -74,15 +92,27 @@ const Restaurant = ({ restaurant }) => {
           <Link to={`/eats/stores/${restaurant._id}/menus`}>
             <h3 className="oi-rest-title">{restaurant.name}</h3>
           </Link>
-          <span
-            style={{
-              fontSize: "0.78rem",
-              color: "var(--ink-muted)",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {restaurant.numOfReviews || 0} reviews
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+            <span
+              style={{
+                fontSize: "0.78rem",
+                color: "var(--ink-muted)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {restaurant.numOfReviews || 0} reviews
+            </span>
+            <button
+              type="button"
+              className={`oi-btn oi-btn-sm ${isFavorited ? "oi-btn-primary" : "oi-btn-outline"}`}
+              style={{ padding: "5px 8px" }}
+              onClick={handleToggleFavorite}
+              aria-label={isFavorited ? "Remove from saved favorites" : "Save restaurant"}
+              title={isFavorited ? "Saved in favorites" : "Save to favorites"}
+            >
+              <Heart size={13} fill={isFavorited ? "currentColor" : "none"} />
+            </button>
+          </div>
         </div>
 
         {/* Live Geo Distance, ETA & Starting Price */}
@@ -158,7 +188,18 @@ const Restaurant = ({ restaurant }) => {
             </span>
           )}
 
-          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+          <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+            {onToggleCompare && (
+              <button
+                type="button"
+                className={`oi-btn oi-btn-sm ${compareSelected ? "oi-btn-dark" : "oi-btn-outline"}`}
+                onClick={() => onToggleCompare(restaurant._id)}
+                title="Compare up to 3 restaurants side by side"
+              >
+                <ArrowLeftRight size={12} />
+                {compareSelected ? "Selected" : "Compare"}
+              </button>
+            )}
             <Link
               to={`/eats/stores/${restaurant._id}/menus`}
               className="oi-btn oi-btn-primary oi-btn-sm"

@@ -12,6 +12,8 @@ import {
   ShoppingBag,
   Store,
   Activity,
+  BarChart3,
+  AlertTriangle,
 } from "lucide-react";
 import api from "../../utils/api";
 import { getFallbackFoodImage } from "../../utils/imageFallback";
@@ -49,6 +51,7 @@ const AdminDashboard = () => {
   const [totalRevenue, setTotalRevenue] = useState(0);
   const [coupons, setCoupons] = useState([]);
   const [telemetry, setTelemetry] = useState(null);
+  const [insights, setInsights] = useState(null);
   const [loadingAdmin, setLoadingAdmin] = useState(true);
   const [enriching, setEnriching] = useState(false);
 
@@ -101,13 +104,15 @@ const AdminDashboard = () => {
       api.get("/v1/eats/orders/admin/all"),
       api.get("/v1/coupon"),
       api.get("/v1/eats/orders/admin/telemetry"),
+      api.get("/v1/ai/admin/menu-insights"),
     ])
-      .then(([ordersRes, couponsRes, telRes]) => {
+      .then(([ordersRes, couponsRes, telRes, insRes]) => {
         if (!active) return;
         setOrders(ordersRes.data.orders || []);
         setTotalRevenue(ordersRes.data.totalAmount || 0);
         setCoupons(couponsRes.data.data || []);
         setTelemetry(telRes.data.telemetry || null);
+        setInsights(insRes.data || null);
       })
       .catch((err) => {
         if (active) {
@@ -354,6 +359,18 @@ const AdminDashboard = () => {
     }
   };
 
+  const handleQuickRestock = async (foodId, currentStock) => {
+    try {
+      const nextStock = Number(currentStock || 0) + 15;
+      await api.patch(`/v1/eats/item/${foodId}`, { stock: nextStock });
+      toast.success(`Restocked to ${nextStock} units`);
+      const { data } = await api.get("/v1/ai/admin/menu-insights");
+      setInsights(data);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Restock failed");
+    }
+  };
+
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "22px" }}>
@@ -412,6 +429,9 @@ const AdminDashboard = () => {
         </button>
         <button type="button" className={`oi-tab ${tab === "coupons" ? "active" : ""}`} onClick={() => setTab("coupons")}>
           <Tag size={14} style={{ verticalAlign: "-2px", marginRight: "5px" }} /> Coupons
+        </button>
+        <button type="button" className={`oi-tab ${tab === "insights" ? "active" : ""}`} onClick={() => setTab("insights")}>
+          <BarChart3 size={14} style={{ verticalAlign: "-2px", marginRight: "5px" }} /> Inventory &amp; Menu AI
         </button>
         <button type="button" className={`oi-tab ${tab === "telemetry" ? "active" : ""}`} onClick={() => setTab("telemetry")}>
           <Activity size={14} style={{ verticalAlign: "-2px", marginRight: "5px" }} /> Telemetry
@@ -720,6 +740,150 @@ const AdminDashboard = () => {
                 </div>
               ))}
               {coupons.length === 0 && <p style={{ color: "var(--ink-muted)" }}>No coupons yet.</p>}
+            </div>
+          </div>
+        </div>
+      ) : tab === "insights" ? (
+        <div style={{ display: "grid", gap: "20px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "20px", alignItems: "start" }}>
+            <div className="oi-panel">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", gap: "10px" }}>
+                <h3 style={{ margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                  <AlertTriangle size={17} color="var(--amber)" /> Low-Stock Inventory Radar
+                </h3>
+                <button
+                  type="button"
+                  className="oi-btn oi-btn-outline oi-btn-sm"
+                  onClick={async () => {
+                    try {
+                      const { data } = await api.get("/v1/ai/admin/menu-insights");
+                      setInsights(data);
+                    } catch {
+                      toast.error("Failed to refresh insights");
+                    }
+                  }}
+                >
+                  <RefreshCw size={13} /> Refresh
+                </button>
+              </div>
+
+              {(insights?.lowStockItems || []).length === 0 ? (
+                <p style={{ color: "var(--ink-muted)", margin: 0 }}>
+                  All dishes are well stocked (above 15 units).
+                </p>
+              ) : (
+                <div style={{ display: "grid", gap: "10px" }}>
+                  {insights.lowStockItems.map((item) => (
+                    <div
+                      key={item.foodId}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "10px",
+                        padding: "10px 12px",
+                        border: "1px solid var(--border)",
+                        borderRadius: "10px",
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: "0.9rem" }}>{item.name}</div>
+                        <div style={{ fontSize: "0.78rem", color: "var(--ink-muted)" }}>
+                          {item.restaurantName} · ₹{item.price}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+                        <span className={`oi-badge ${item.stock === 0 ? "oi-badge-nonveg" : "oi-badge-warn"}`}>
+                          {item.stock === 0 ? "Sold Out" : `${item.stock} left`}
+                        </span>
+                        <button
+                          type="button"
+                          className="oi-btn oi-btn-outline oi-btn-sm"
+                          onClick={() => handleQuickRestock(item.foodId, item.stock)}
+                        >
+                          +15 Stock
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="oi-panel">
+              <h3 style={{ margin: "0 0 14px", display: "flex", alignItems: "center", gap: "8px" }}>
+                <Sparkles size={17} color="var(--brand)" /> AI Menu Gap Advisor
+              </h3>
+
+              {(insights?.menuGaps || []).length === 0 ? (
+                <p style={{ color: "var(--veg)", fontWeight: 600, margin: 0 }}>
+                  Every kitchen covers starters, mains, sides, and desserts.
+                </p>
+              ) : (
+                <div style={{ display: "grid", gap: "12px" }}>
+                  {insights.menuGaps.map((gap) => (
+                    <div
+                      key={gap.restaurantId}
+                      style={{
+                        padding: "12px",
+                        background: "var(--surface-subtle)",
+                        borderRadius: "10px",
+                        border: "1px solid var(--border)",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "6px", flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: "0.92rem" }}>{gap.restaurantName}</strong>
+                        <div className="oi-tag-row">
+                          {gap.missingCourses.map((course) => (
+                            <span key={course} className="oi-badge oi-badge-brand">
+                              Missing {course}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <p style={{ margin: "0 0 10px", fontSize: "0.82rem", color: "var(--ink-secondary)" }}>
+                        {gap.suggestion}
+                      </p>
+                      <button
+                        type="button"
+                        className="oi-btn oi-btn-outline oi-btn-sm"
+                        onClick={() => {
+                          setSelectedStoreId(gap.restaurantId);
+                          setTab("dishes");
+                        }}
+                      >
+                        <Plus size={13} /> Add Dish in Studio
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="oi-panel">
+            <h3 style={{ margin: "0 0 14px" }}>Kitchen Portfolio Analytics</h3>
+            <div style={{ display: "grid", gap: "12px" }}>
+              {(insights?.storeMetrics || []).map((store) => {
+                const maxDishes = Math.max(
+                  1,
+                  ...(insights.storeMetrics || []).map((s) => s.dishCount || 0)
+                );
+                const barWidth = Math.round(((store.dishCount || 0) / maxDishes) * 100);
+                return (
+                  <div key={store.restaurantName}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.86rem", marginBottom: "5px", flexWrap: "wrap", gap: "8px" }}>
+                      <strong>{store.restaurantName}</strong>
+                      <span style={{ color: "var(--ink-secondary)" }}>
+                        {store.dishCount} dishes · Avg ₹{store.avgPrice} · Avg {store.avgStock} stock
+                      </span>
+                    </div>
+                    <div className="oi-progress-track">
+                      <div className="oi-progress-fill" style={{ width: `${barWidth}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

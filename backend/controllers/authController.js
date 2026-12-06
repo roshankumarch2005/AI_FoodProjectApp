@@ -293,5 +293,56 @@ exports.logout = catchAsyncErrors(async (req, res, next) => {
     success: true,
     message: "Logged out",
   });
+});
 
+// Toggle Favorite Restaurant or Dish
+exports.toggleFavorite = catchAsyncErrors(async (req, res, next) => {
+  const { type, id } = req.body || {};
+  if (!id || !["restaurant", "dish"].includes(type)) {
+    return next(
+      new ErrorHandler("Valid type ('restaurant' | 'dish') and id are required", 400)
+    );
+  }
+
+  const field = type === "restaurant" ? "favoriteRestaurants" : "favoriteDishes";
+  const currentUser = await User.findById(req.user._id).select(field);
+  const existing = (currentUser?.[field] || []).some((v) => String(v) === String(id));
+
+  const updateOp = existing
+    ? { $pull: { [field]: id } }
+    : { $addToSet: { [field]: id } };
+
+  const updated = await User.findByIdAndUpdate(req.user._id, updateOp, {
+    new: true,
+  }).select("favoriteRestaurants favoriteDishes dietaryPrefs");
+
+  res.status(200).json({
+    success: true,
+    favorited: !existing,
+    favoriteRestaurants: updated.favoriteRestaurants || [],
+    favoriteDishes: updated.favoriteDishes || [],
+  });
+});
+
+// Update Dietary Preferences
+exports.updateDietaryPrefs = catchAsyncErrors(async (req, res) => {
+  const { vegOnly, excludedAllergens } = req.body || {};
+  const payload = {};
+  if (typeof vegOnly === "boolean") {
+    payload["dietaryPrefs.vegOnly"] = vegOnly;
+  }
+  if (Array.isArray(excludedAllergens)) {
+    payload["dietaryPrefs.excludedAllergens"] = excludedAllergens.slice(0, 8).map(String);
+  }
+
+  const updated = await User.findByIdAndUpdate(
+    req.user._id,
+    { $set: payload },
+    { new: true }
+  ).select("dietaryPrefs");
+
+  res.status(200).json({
+    success: true,
+    dietaryPrefs: updated.dietaryPrefs,
+  });
 });

@@ -12,6 +12,7 @@ const User = require("../models/user");
 const Order = require("../models/order");
 const Coupon = require("../models/couponModel");
 const Menu = require("../models/menu");
+const Restaurant = require("../models/restaurant");
 const {
   calculateDeliveryFee,
   calculateCouponDiscount,
@@ -27,6 +28,8 @@ const {
   estimateDeliveryMinutes,
 } = require("../utils/geo");
 const { buildFeastPlans } = require("../services/feastPlanner.service");
+const { estimateDishNutrition } = require("../services/nutritionEstimator.service");
+const { executeCopilotTurn } = require("../services/copilot.service");
 
 function request(server, method, path, { headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
@@ -237,6 +240,24 @@ test("HTTP security: coupon RBAC, order IDOR protection, and AI recommend route"
     lean: async () => [],
   }));
 
+  t.mock.method(Restaurant, "find", () => ({
+    lean: async () => [],
+  }));
+
+  t.mock.method(Coupon, "find", () => ({
+    lean: async () => [
+      {
+        couponName: "WELCOME20",
+        subTitle: "20% off",
+        details: "20% off up to ₹100",
+        minAmount: 200,
+        discount: 20,
+        maxDiscount: 100,
+        expire: new Date(Date.now() + 86400000),
+      },
+    ],
+  }));
+
   // 1. Unauthenticated access blocked
   const unauthCoupon = await request(server, "POST", "/api/v1/coupon", {
     body: { couponName: "HACK90", discount: 90 },
@@ -333,6 +354,82 @@ test("HTTP security: coupon RBAC, order IDOR protection, and AI recommend route"
   });
   assert.equal(adminTelemetry.status, 200);
   assert.ok(adminTelemetry.body.telemetry.totalRequests >= 1);
+
+  const userInsights = await request(server, "GET", "/api/v1/ai/admin/menu-insights", {
+    headers: { Authorization: `Bearer ${userAToken}` },
+  });
+  assert.equal(userInsights.status, 403);
+
+  const adminInsights = await request(server, "GET", "/api/v1/ai/admin/menu-insights", {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(adminInsights.status, 200);
+  assert.ok(Array.isArray(adminInsights.body.lowStockItems));
+
+  const favNoAuth = await request(server, "POST", "/api/v1/users/favorites/toggle", {
+    body: { type: "restaurant", id: "r1" },
+  });
+  assert.equal(favNoAuth.status, 401);
+
+  const copilotStream = await request(server, "POST", "/api/v1/ai/copilot/stream", {
+    body: { message: "what promo coupons can i use?" },
+  });
+  assert.equal(copilotStream.status, 200);
+  assert.ok(copilotStream.headers["content-type"].includes("text/event-stream"));
+  assert.ok(String(copilotStream.body).includes("event: tool_result"));
+  assert.ok(String(copilotStream.body).includes("event: token"));
+  assert.ok(String(copilotStream.body).includes("event: done"));
+});
+
+test("nutritionEstimator & copilot: macro estimation and multi-tool intent dispatch", async () => {
+  const soup = estimateDishNutrition({ name: "Lemon Coriander Chicken Soup", category: "Starter", price: 150 });
+  const biryani = estimateDishNutrition({ name: "Chicken Dum Biryani", category: "Biryani", price: 280 });
+  const paneer = estimateDishNutrition({ name: "Paneer Tikka Masala", category: "Main Course", price: 240 });
+
+  assert.ok(soup.calories < 250);
+  assert.ok(biryani.calories > soup.calories);
+  assert.ok(biryani.proteinG >= 25);
+  assert.ok(paneer.proteinG >= 18);
+
+  const mockCatalog = [
+    {
+      category: "Biryani",
+      restaurant: { _id: "r1", name: "Spice Leaf", isVeg: false, ratings: 4.5, location: { coordinates: [77.6, 12.97] } },
+      dish: { _id: "d1", name: "Chicken Dum Biryani", price: 240, stock: 10, description: "Spicy biryani", nutrition: biryani, aiAllergens: [] },
+    },
+    {
+      category: "Starter",
+      restaurant: { _id: "r1", name: "Spice Leaf", isVeg: true, ratings: 4.5, location: { coordinates: [77.6, 12.97] } },
+      dish: { _id: "d2", name: "Lemon Coriander Soup", price: 120, stock: 10, description: "Light clear soup", nutrition: soup, aiAllergens: [] },
+    },
+  ];
+
+  const menuCatalogs = [{ restaurant: mockCatalog[0].restaurant, categories: [{ category: "Biryani", items: [mockCatalog[0].dish] }, { category: "Starter", items: [mockCatalog[1].dish] }] }];
+
+  const feastTurn = await executeCopilotTurn({
+    message: "Plan dinner for 2 friends under 500",
+    menuCatalogs,
+    catalogEntries: mockCatalog,
+    coupons: [],
+  });
+  assert.equal(feastTurn.actionType, "feast_plans");
+  assert.equal(feastTurn.feastPlans.length, 1);
+
+  const proteinTurn = await executeCopilotTurn({
+    message: "Suggest high protein food",
+    catalogEntries: mockCatalog,
+    menuCatalogs,
+  });
+  assert.equal(proteinTurn.actionType, "dishes");
+  assert.equal(proteinTurn.dishes[0].dish._id, "d1");
+
+  const compareTurn = await executeCopilotTurn({
+    message: "Compare nearest restaurants",
+    restaurants: [mockCatalog[0].restaurant],
+    location: { lat: 12.9756, lng: 77.6066 },
+  });
+  assert.equal(compareTurn.actionType, "restaurants");
+  assert.equal(compareTurn.restaurants.length, 1);
 });
 
 test("geo & feastPlanner: coordinate normalization, Haversine ETA, and multi-course combo optimizer", () => {

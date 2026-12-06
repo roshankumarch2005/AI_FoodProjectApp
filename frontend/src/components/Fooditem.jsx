@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -10,23 +10,33 @@ import {
   AlertTriangle,
   Clock,
   Users,
+  Heart,
+  Flame,
 } from "lucide-react";
 import {
   addItemToCart,
   updateCartQuantity,
   removeItemFromCart,
 } from "../redux/actions/cartActions";
+import { toggleFavoriteItem } from "../redux/actions/userActions";
 import api from "../utils/api";
 import { getMenus } from "../redux/actions/menuActions";
 import { getFallbackFoodImage } from "../utils/imageFallback";
+import DishModal from "./DishModal";
 
 const Fooditem = ({ fooditem, restaurant }) => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const [showModal, setShowModal] = useState(false);
 
-  const { user } = useSelector((state) => state.user);
+  const { user, guestFavoriteDishes = [] } = useSelector((state) => state.user);
   const isAuthenticated = Boolean(user);
   const { cartItems = [] } = useSelector((state) => state.cart);
+
+  const favDishIds = isAuthenticated
+    ? (user?.favoriteDishes || []).map((id) => String(id?._id || id))
+    : guestFavoriteDishes;
+  const isFavorited = favDishIds.includes(String(fooditem._id));
 
   const cartItem = cartItems.find(
     (item) => item.foodItem?._id === fooditem._id
@@ -74,14 +84,17 @@ const Fooditem = ({ fooditem, restaurant }) => {
   const desc = fooditem.aiDescription || fooditem.description;
   const tags = (fooditem.aiTags || []).slice(0, 3);
   const allergens = fooditem.aiAllergens || [];
+  const nutrition = fooditem.nutrition || {};
 
   return (
     <article className="oi-dish-card">
       <img
         className="oi-dish-img"
+        style={{ cursor: "pointer" }}
         src={fooditem.images?.[0]?.url || getFallbackFoodImage(fooditem.name)}
         alt={fooditem.name}
         loading="lazy"
+        onClick={() => setShowModal(true)}
         onError={(e) => {
           e.currentTarget.onerror = null;
           e.currentTarget.src = getFallbackFoodImage(fooditem.name);
@@ -90,7 +103,13 @@ const Fooditem = ({ fooditem, restaurant }) => {
 
       <div className="oi-dish-body">
         <div className="oi-dish-title-row">
-          <h4 className="oi-dish-title">{fooditem.name}</h4>
+          <h4
+            className="oi-dish-title"
+            style={{ cursor: "pointer" }}
+            onClick={() => setShowModal(true)}
+          >
+            {fooditem.name}
+          </h4>
           <span className="oi-dish-price">
             <IndianRupee size={13} style={{ verticalAlign: "-1px" }} />
             {fooditem.price}
@@ -100,6 +119,30 @@ const Fooditem = ({ fooditem, restaurant }) => {
         <p className="oi-dish-desc" title={desc}>
           {desc}
         </p>
+
+        {nutrition.calories > 0 && (
+          <div style={{ fontSize: "0.75rem", color: "var(--ink-secondary)", fontWeight: 600, display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "3px" }}>
+              <Flame size={11} color="var(--brand)" /> {nutrition.calories} kcal
+            </span>
+            <span>· {nutrition.proteinG || 0}g protein</span>
+            <button
+              type="button"
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                color: "var(--brand)",
+                fontWeight: 700,
+                fontSize: "0.75rem",
+                cursor: "pointer",
+              }}
+              onClick={() => setShowModal(true)}
+            >
+              Nutrition &amp; Spice
+            </button>
+          </div>
+        )}
 
         {/* Customer-visible AI Tags, Serving & Best Timing */}
         {(tags.length > 0 || fooditem.aiServes || fooditem.aiBestFor?.length > 0) && (
@@ -148,6 +191,17 @@ const Fooditem = ({ fooditem, restaurant }) => {
           </span>
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <button
+              type="button"
+              className={`oi-btn oi-btn-sm ${isFavorited ? "oi-btn-primary" : "oi-btn-outline"}`}
+              style={{ padding: "5px 8px" }}
+              onClick={() => dispatch(toggleFavoriteItem("dish", fooditem._id))}
+              aria-label={isFavorited ? "Remove dish from favorites" : "Save dish"}
+              title={isFavorited ? "Saved in favorites" : "Save dish"}
+            >
+              <Heart size={13} fill={isFavorited ? "currentColor" : "none"} />
+            </button>
+
             {quantity === 0 ? (
               user?.role !== "admin" && (
                 <button
@@ -192,6 +246,14 @@ const Fooditem = ({ fooditem, restaurant }) => {
           </div>
         </div>
       </div>
+
+      {showModal && (
+        <DishModal
+          fooditem={fooditem}
+          restaurantId={restaurant}
+          onClose={() => setShowModal(false)}
+        />
+      )}
     </article>
   );
 };

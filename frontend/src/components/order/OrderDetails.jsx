@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
 import {
@@ -10,10 +10,13 @@ import {
   Phone,
   User,
   FastForward,
+  Printer,
+  RotateCcw,
 } from "lucide-react";
 import Loader from "../layout/Loader";
 import Message from "../Message";
 import { getOrderDetails } from "../../redux/actions/orderActions";
+import { addBundleToCart } from "../../redux/actions/cartActions";
 import { clearErrors, updateOrderStatusLive } from "../../redux/slices/orderSlice";
 import { getFallbackFoodImage } from "../../utils/imageFallback";
 import api from "../../utils/api";
@@ -28,6 +31,7 @@ const TIMELINE_STEPS = [
 
 const OrderDetails = () => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { id } = useParams();
 
   const { loading, error, order } = useSelector((state) => state.order);
@@ -103,6 +107,23 @@ const OrderDetails = () => {
     }
   };
 
+  const handleReorder = async () => {
+    const restId = order?.restaurant?._id || order?.restaurant;
+    const items = (order?.orderItems || [])
+      .map((it) => ({
+        foodItemId: String(it.fooditem?._id || it.fooditem || it.foodItem || ""),
+        quantity: Number(it.quantity) || 1,
+      }))
+      .filter((it) => it.foodItemId);
+
+    if (!restId || items.length === 0) {
+      toast.warning("Unable to reload items for reorder");
+      return;
+    }
+    const ok = await dispatch(addBundleToCart(restId, items));
+    if (ok) navigate("/cart");
+  };
+
   if (loading || !order) {
     return <Loader />;
   }
@@ -144,22 +165,38 @@ const OrderDetails = () => {
 
   return (
     <div>
-      <div style={{ marginBottom: "16px", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+      <div className="oi-no-print" style={{ marginBottom: "16px", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
         <Link to="/eats/orders/me/myOrders" className="oi-btn oi-btn-outline oi-btn-sm">
           <ArrowLeft size={14} /> Back to My Orders
         </Link>
 
-        {!isTerminal && (
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           <button
             type="button"
             className="oi-btn oi-btn-outline oi-btn-sm"
-            disabled={advancing}
-            onClick={handleAdvanceDemo}
+            onClick={() => window.print()}
           >
-            <FastForward size={14} />
-            {advancing ? "Updating Kitchen..." : "Simulate Next Kitchen Step"}
+            <Printer size={14} /> Print Receipt
           </button>
-        )}
+          <button
+            type="button"
+            className="oi-btn oi-btn-primary oi-btn-sm"
+            onClick={handleReorder}
+          >
+            <RotateCcw size={14} /> Reorder Same Meal
+          </button>
+          {!isTerminal && (
+            <button
+              type="button"
+              className="oi-btn oi-btn-outline oi-btn-sm"
+              disabled={advancing}
+              onClick={handleAdvanceDemo}
+            >
+              <FastForward size={14} />
+              {advancing ? "Updating Kitchen..." : "Simulate Next Kitchen Step"}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="oi-panel" style={{ marginBottom: "20px" }}>

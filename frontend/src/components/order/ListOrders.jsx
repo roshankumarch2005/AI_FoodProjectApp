@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
-import { ArrowRight, PackageCheck, Tag } from "lucide-react";
+import { ArrowRight, PackageCheck, Tag, RotateCcw } from "lucide-react";
 import Loader from "../layout/Loader";
 import Message from "../Message";
 import { myOrders } from "../../redux/actions/orderActions";
+import { addBundleToCart } from "../../redux/actions/cartActions";
 import { clearErrors } from "../../redux/slices/orderSlice";
 
 const ListOrders = () => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const [filter, setFilter] = useState("ALL");
 
   const { loading, error, orders = [] } = useSelector((state) => state.order);
@@ -24,6 +26,23 @@ const ListOrders = () => {
       dispatch(clearErrors());
     }
   }, [error, dispatch]);
+
+  const handleReorder = async (order) => {
+    const restId = order.restaurant?._id || order.restaurant;
+    const items = (order.orderItems || [])
+      .map((it) => ({
+        foodItemId: String(it.fooditem?._id || it.fooditem || it.foodItem || ""),
+        quantity: Number(it.quantity) || 1,
+      }))
+      .filter((it) => it.foodItemId);
+
+    if (!restId || items.length === 0) {
+      toast.warning("This order cannot be reordered automatically");
+      return;
+    }
+    const ok = await dispatch(addBundleToCart(restId, items));
+    if (ok) navigate("/cart");
+  };
 
   const filtered = orders.filter((order) => {
     if (filter === "ACTIVE") {
@@ -134,12 +153,22 @@ const ListOrders = () => {
                     </td>
                     <td>{new Date(order.createdAt).toLocaleDateString()}</td>
                     <td style={{ textAlign: "right" }}>
-                      <Link
-                        to={`/eats/orders/${order._id}`}
-                        className="oi-btn oi-btn-outline oi-btn-sm"
-                      >
-                        Track <ArrowRight size={13} />
-                      </Link>
+                      <div style={{ display: "inline-flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        <button
+                          type="button"
+                          className="oi-btn oi-btn-primary oi-btn-sm"
+                          onClick={() => handleReorder(order)}
+                          title="Load these exact items back into your cart"
+                        >
+                          <RotateCcw size={12} /> Reorder
+                        </button>
+                        <Link
+                          to={`/eats/orders/${order._id}`}
+                          className="oi-btn oi-btn-outline oi-btn-sm"
+                        >
+                          Track <ArrowRight size={13} />
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}

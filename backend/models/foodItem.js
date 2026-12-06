@@ -91,6 +91,13 @@ const foodSchema = new mongoose.Schema({
   type: [String],
   default: []
   },
+  nutrition: {
+    calories: { type: Number, default: 0 },
+    proteinG: { type: Number, default: 0 },
+    carbsG: { type: Number, default: 0 },
+    fatG: { type: Number, default: 0 },
+    fiberG: { type: Number, default: 0 },
+  },
    ///////////ai///////////////////////
   createdAt: {
     type: Date,

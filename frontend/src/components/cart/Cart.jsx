@@ -54,6 +54,19 @@ const Cart = () => {
     (sum, item) => sum + (Number(item.quantity) || 0),
     0
   );
+  const mealMacros = validItems.reduce(
+    (acc, item) => {
+      const q = Number(item.quantity) || 0;
+      const n = item.foodItem?.nutrition || {};
+      return {
+        calories: acc.calories + (Number(n.calories) || 0) * q,
+        proteinG: acc.proteinG + (Number(n.proteinG) || 0) * q,
+        carbsG: acc.carbsG + (Number(n.carbsG) || 0) * q,
+        fatG: acc.fatG + (Number(n.fatG) || 0) * q,
+      };
+    },
+    { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 }
+  );
 
   const deliveryCharge =
     itemsSubtotal === 0
@@ -266,6 +279,32 @@ const Cart = () => {
               <div className="oi-progress-fill" style={{ width: `${freeProgress}%` }} />
             </div>
           </div>
+
+          {mealMacros.calories > 0 && (
+            <div style={{ marginBottom: "14px" }}>
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--ink-muted)", textTransform: "uppercase" }}>
+                Total Meal Nutrition
+              </div>
+              <div className="oi-macro-grid">
+                <div className="oi-macro-box">
+                  <div className="oi-macro-val">{mealMacros.calories}</div>
+                  <div className="oi-macro-lbl">kcal</div>
+                </div>
+                <div className="oi-macro-box">
+                  <div className="oi-macro-val" style={{ color: "var(--veg)" }}>{mealMacros.proteinG}g</div>
+                  <div className="oi-macro-lbl">Protein</div>
+                </div>
+                <div className="oi-macro-box">
+                  <div className="oi-macro-val">{mealMacros.carbsG}g</div>
+                  <div className="oi-macro-lbl">Carbs</div>
+                </div>
+                <div className="oi-macro-box">
+                  <div className="oi-macro-val">{mealMacros.fatG}g</div>
+                  <div className="oi-macro-lbl">Fat</div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Promo Coupons */}
           <div style={{ marginBottom: "16px" }}>

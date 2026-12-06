@@ -25,4 +25,15 @@ router
   .route("/me/update")
   .put(authController.protect, authController.updateProfile);
 
+router.post(
+  "/favorites/toggle",
+  authController.protect,
+  authController.toggleFavorite
+);
+router.patch(
+  "/preferences",
+  authController.protect,
+  authController.updateDietaryPrefs
+);
+
 module.exports = router;

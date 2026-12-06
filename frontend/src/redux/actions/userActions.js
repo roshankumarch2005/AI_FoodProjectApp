@@ -11,6 +11,7 @@ import {
   updateRequest,
   updateSuccess,
   updateFail,
+  updateFavoritesSuccess,
 } from "../slices/userSlice";
 
 export const login = (email, password) => async (dispatch) => {
@@ -88,5 +89,36 @@ export const logout = () => async (dispatch) => {
     dispatch(clearCart());
     dispatch(logoutSuccess());
     dispatch(logoutFail(error.response?.data?.message));
+  }
+};
+
+export const toggleFavoriteItem = (type, id) => async (dispatch) => {
+  try {
+    const { data } = await api.post("/v1/users/favorites/toggle", { type, id });
+    dispatch(
+      updateFavoritesSuccess({
+        favoriteRestaurants: data.favoriteRestaurants,
+        favoriteDishes: data.favoriteDishes,
+      })
+    );
+    return data;
+  } catch {
+    const key = type === "restaurant" ? "oi_guest_fav_restaurants" : "oi_guest_fav_dishes";
+    let list = [];
+    try {
+      list = JSON.parse(localStorage.getItem(key) || "[]");
+    } catch {
+      list = [];
+    }
+    const exists = list.includes(id);
+    const next = exists ? list.filter((item) => item !== id) : [...list, id];
+    localStorage.setItem(key, JSON.stringify(next));
+    const payload = {
+      favorited: !exists,
+      guest: true,
+      [type === "restaurant" ? "favoriteRestaurants" : "favoriteDishes"]: next,
+    };
+    dispatch(updateFavoritesSuccess(payload));
+    return payload;
   }
 };
